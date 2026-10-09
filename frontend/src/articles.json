@@ -1,0 +1,18 @@
+{
+  "about": {
+    "title": "For the worlds<br>we build underwater.",
+    "body": "<p>AJ Aquatics is a home for the curious aquascaper. For the person who notices a new leaf, watches a shrimp explore a branch, or loses track of time arranging a tiny landscape.</p><h2>A little wilderness, closer to home.</h2><p>Our vision is simple: bring aquatic plants, freshwater shrimp and thoughtfully chosen aquascaping essentials together in one place. Whether you\u2019re building your first planted tank or refining a long-loved scape, there\u2019s always something new to discover.</p><a class=\"button dark\" href=\"#shop\">EXPLORE THE COLLECTION \u2197</a>"
+  },
+  "guides": {
+    "title": "A little know-how.",
+    "body": "<p>Good things grow from paying attention. A few starting points for your next underwater world.</p><h2>01 / Plan before you plant</h2><p>Think about scale and placement. Keep smaller plants toward the foreground, and give taller growth room at the back. Check the specific light and care needs of each species before you choose.</p><h2>02 / Get to know your water</h2><p>Let a new aquarium establish before adding livestock. Use a water test kit and match the conditions to the species you plan to keep. Stability matters more than chasing a perfect-looking setup.</p><h2>03 / Give shrimp a considered home</h2><p>Research the needs of your chosen shrimp variety, including water parameters, compatible tankmates and acclimation. Plants and textured surfaces give them places to explore and shelter.</p><h2>04 / Keep a field journal</h2><p>Note changes in lighting, maintenance and growth. Photograph your scape over time. Your own observations will become the most useful guide you have.</p><a class=\"button dark\" href=\"#shop/plants\">EXPLORE THE PLANTS \u2197</a>"
+  },
+  "faq": {
+    "title": "Good to know.",
+    "body": "<details open><summary>Can I place an order yet?</summary><p>This is the AJ Aquatics concept storefront. You can explore products and save a bag, but checkout and payments are not open yet.</p></details><details><summary>Where will you ship?</summary><p>The store is being designed for Canadian customers. Shipping areas, rates and weather-related restrictions will be published before ordering opens.</p></details><details><summary>What about live arrival and returns?</summary><p>Live-arrival terms and return policies are still being finalized. They will be available before the first order can be placed.</p></details><details><summary>Are these final prices and photos?</summary><p>No. Product prices are illustrative and photography is temporary reference material. The final collection and inventory will be confirmed at launch.</p></details><details><summary>Which currency is shown?</summary><p>All sample prices are shown in Canadian dollars (CAD).</p></details>"
+  },
+  "privacy": {
+    "title": "Your privacy.",
+    "body": "<p>Accounts are managed by this website\u2019s Python backend. Email addresses, password hashes and account bags are stored in a local SQLite database. Session cookies keep you signed in. Guest bags stay in your browser. This preview does not accept payments.</p><p>Product images and fonts may load from external providers. A complete privacy policy will be published before the store opens for orders.</p>"
+  }
+}

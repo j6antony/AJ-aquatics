@@ -1,0 +1,92 @@
+[
+  {
+    "id": "anubias",
+    "name": "Anubias \u201cVar King\u201d",
+    "price": 24,
+    "category": "plants",
+    "badge": "RARE FIND",
+    "sub": "Rhizome plant \u00b7 Variegated leaves",
+    "image": "https://cdn11.bigcommerce.com/s-zdr7z7ycdt/images/stencil/532x532/products/4436/27249/Untitled_-_September_27_2026_at_08.19.54_2__29709.1790907973.jpg?c=2"
+  },
+  {
+    "id": "red-cherry",
+    "name": "Red Cherry Shrimp",
+    "price": 5,
+    "category": "shrimp",
+    "badge": "A LITTLE COLOUR",
+    "sub": "Neocaridina davidi \u00b7 Sold individually",
+    "image": "https://cdn11.bigcommerce.com/s-zdr7z7ycdt/images/stencil/532x532/products/4381/27055/RedCherry_Aquascaperoom__00903.1786192018.jpg?c=2"
+  },
+  {
+    "id": "java-fern",
+    "name": "Java Fern \u00b7 XL",
+    "price": 18,
+    "category": "plants",
+    "badge": "EASY GROWER",
+    "sub": "Microsorum pteropus \u00b7 XL pot",
+    "image": "https://cdn11.bigcommerce.com/s-zdr7z7ycdt/images/stencil/532x532/products/2963/27177/java_fern_xl__55260.1789174630.jpg?c=2"
+  },
+  {
+    "id": "buce-trio",
+    "name": "Bucephalandra Trio",
+    "price": 32,
+    "category": "plants",
+    "badge": "THE COLLECTOR\u2019S PICK",
+    "sub": "Three plants \u00b7 Rhizome collection",
+    "image": "https://cdn11.bigcommerce.com/s-zdr7z7ycdt/images/stencil/532x532/products/4162/26165/Untitled_-_2025-10-25T072147.912__67193.1761392425.jpg?c=2"
+  },
+  {
+    "id": "wave-scissors",
+    "name": "Wave Scissors \u00b7 Black",
+    "price": 22,
+    "category": "essentials",
+    "badge": "SCAPING ESSENTIAL",
+    "sub": "Precision aquascaping tool",
+    "image": "https://cdn11.bigcommerce.com/s-zdr7z7ycdt/images/stencil/532x532/products/4395/27095/Scissors_Wave_Black1__09485.1787832336.png?c=2"
+  },
+  {
+    "id": "water-lettuce",
+    "name": "Dwarf Water Lettuce",
+    "price": 8,
+    "category": "plants",
+    "badge": "FLOATING GREEN",
+    "sub": "Pistia stratiotes \u00b7 Floating plant",
+    "image": "https://cdn11.bigcommerce.com/s-zdr7z7ycdt/images/stencil/532x532/products/3118/21266/dwarflettuce__06589.1655736696.JPG?c=2"
+  },
+  {
+    "id": "crypt",
+    "name": "Cryptocoryne \u201cNari\u201d",
+    "price": 16,
+    "category": "plants",
+    "badge": "TISSUE CULTURE",
+    "sub": "Slender leaves \u00b7 Midground plant",
+    "image": "https://cdn11.bigcommerce.com/s-zdr7z7ycdt/images/stencil/532x532/products/4392/27083/narii__38126.1787790932.jpg?c=2"
+  },
+  {
+    "id": "tweezers",
+    "name": "Straight Tweezers \u00b7 Black",
+    "price": 16,
+    "category": "essentials",
+    "badge": "THE FINISHING TOUCH",
+    "sub": "Planting & maintenance tool",
+    "image": "https://cdn11.bigcommerce.com/s-zdr7z7ycdt/images/stencil/532x532/products/2844/20437/straight1__69888.1639598731.jpg?c=2"
+  },
+  {
+    "id": "nerite",
+    "name": "Striped Pumpkin Nerite",
+    "price": 7,
+    "category": "shrimp",
+    "badge": "TINY CLEANUP CREW",
+    "sub": "Freshwater snail \u00b7 Sold individually",
+    "image": "https://cdn11.bigcommerce.com/s-zdr7z7ycdt/images/stencil/532x532/products/4434/27242/tiger_pumpkin__18565.1790727693.jpg?c=2"
+  },
+  {
+    "id": "blue-jelly",
+    "name": "Blue Jelly Shrimp",
+    "price": 7,
+    "category": "shrimp",
+    "badge": "COOL LITTLE CREATURE",
+    "sub": "Neocaridina davidi \u00b7 Sold individually",
+    "image": "https://cdn11.bigcommerce.com/s-zdr7z7ycdt/images/stencil/532x532/products/4383/27059/BlueJelly_Aquascaperoom__60414.1786195940.jpg?c=2"
+  }
+]
