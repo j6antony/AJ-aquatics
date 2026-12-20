@@ -21,6 +21,9 @@ class SupabaseAuth:
         self.cache, self.cache_seconds, self.lock = {}, cache_seconds, threading.Lock()
 
     def get_user(self, token: str):
+        # Cheap rejection of junk before any network call: Supabase access tokens are JWTs.
+        if len(token) > 4096 or token.count('.') != 2:
+            return None
         key = hashlib.sha256(token.encode()).hexdigest()
         now = time.monotonic()
         with self.lock:
@@ -32,6 +35,8 @@ class SupabaseAuth:
         except httpx.HTTPError:
             raise HTTPException(503, 'Sign-in is temporarily unavailable. Please try again.')
         if response.status_code != 200:
+            with self.lock:  # remember rejected tokens briefly so floods of bad tokens stay cheap
+                self.cache[key] = (now + self.cache_seconds, None)
             return None
         data = response.json()
         user = {'id': data['id'], 'email': (data.get('email') or '').lower(),

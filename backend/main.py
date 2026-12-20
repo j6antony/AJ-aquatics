@@ -5,18 +5,19 @@ variables (see README / .env.example). Without SUPABASE_URL the API runs in an
 in-memory demo mode with the sample catalog and no accounts.
 """
 import os
-from pathlib import Path
+from pathlib import Path as FilePath
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from backend import catalog, payments
 from backend.auth import NoAuth, SupabaseAuth, current_user, optional_user
+from backend.security import RateLimit, origin_guard
 from backend.store import MemoryStore, StoreError, SupabaseStore
 
-ROOT = Path(__file__).resolve().parent
+ROOT = FilePath(__file__).resolve().parent
 
 
 def load_dotenv(path=ROOT.parent / '.env'):
@@ -47,14 +48,27 @@ def store_unavailable(request, error):
     return JSONResponse({'detail': 'The store is temporarily unavailable. Please try again shortly.'}, status_code=503)
 
 
+# Public, identical-for-everyone responses are cached at the CDN edge so traffic spikes
+# (or floods) are served by Vercel/CloudFront without touching the function or database.
+EDGE_CACHED = ('/api/products', '/api/config')
+
+
 @app.middleware('http')
 async def security_headers(request: Request, call_next):
     response = await call_next(request)
-    if request.url.path.startswith('/api/'):
-        response.headers['Cache-Control'] = 'no-store'
+    path = request.url.path
+    if path.startswith('/api/'):
+        if request.method == 'GET' and response.status_code == 200 and path.startswith(EDGE_CACHED) \
+                and 'authorization' not in request.headers:
+            response.headers['Cache-Control'] = 'public, max-age=0, s-maxage=30, stale-while-revalidate=300'
+        else:
+            response.headers['Cache-Control'] = 'no-store'
     response.headers['X-Content-Type-Options'] = 'nosniff'
     response.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin'
     return response
+
+
+app.middleware('http')(origin_guard)  # registered last = runs first
 
 
 class BagChange(BaseModel):
@@ -86,14 +100,14 @@ def config():
 
 
 @app.get('/api/products')
-def products(request: Request, q: str = '', category: str | None = None):
+def products(request: Request, q: str = Query('', max_length=100), category: str | None = Query(None, max_length=20)):
     needle = q.casefold()
     return [p for p in store(request).list_products()
             if (not category or p['category'] == category) and needle in (p['name'] + ' ' + p['sub'] + ' ' + p['description']).casefold()]
 
 
 @app.get('/api/products/{product_id}')
-def product(product_id: str, request: Request):
+def product(request: Request, product_id: str = Path(max_length=64)):
     p = store(request).get_product(product_id)
     if not p or p['status'] == 'hidden':
         raise HTTPException(404, 'Product not found')
@@ -111,7 +125,7 @@ def bag(request: Request, user=Depends(current_user)):
 
 
 @app.post('/api/bag/merge')
-def merge(data: Merge, request: Request, user=Depends(current_user)):
+def merge(data: Merge, request: Request, user=Depends(current_user), _=Depends(RateLimit('bag', 120, 60))):
     s = store(request)
     available = {p['id'] for p in s.list_products() if p['status'] == 'available'}
     if any(k not in available or isinstance(v, bool) or not 1 <= v <= 99 for k, v in data.items.items()):
@@ -122,7 +136,7 @@ def merge(data: Merge, request: Request, user=Depends(current_user)):
 
 
 @app.post('/api/bag/change')
-def change(data: BagChange, request: Request, user=Depends(current_user)):
+def change(data: BagChange, request: Request, user=Depends(current_user), _=Depends(RateLimit('bag', 120, 60))):
     s = store(request)
     item = s.get_product(data.product_id)
     if not item:
@@ -137,7 +151,7 @@ def change(data: BagChange, request: Request, user=Depends(current_user)):
 
 
 @app.get('/api/orders')
-def my_orders(request: Request, user=Depends(current_user)):
+def my_orders(request: Request, user=Depends(current_user), _=Depends(RateLimit('orders', 60, 60))):
     return [payments.public_order(o) for o in store(request).list_orders(user_id=user['id'], limit=50)]
 
 

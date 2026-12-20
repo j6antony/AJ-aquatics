@@ -59,6 +59,15 @@ class SupabaseStore:
             raise StoreError(f'Supabase {method} {path} failed ({response.status_code}): {response.text[:300]}')
         return response.json() if response.content else None
 
+    # Rate limiting --------------------------------------------------------
+    def rate_limit_hit(self, key, limit, window_seconds):
+        try:
+            return bool(self._call('POST', '/rest/v1/rpc/rate_limit_hit',
+                                   json_body={'p_key': key, 'p_limit': limit, 'p_window_seconds': window_seconds}))
+        except StoreError as error:  # fail open: a counter hiccup must not block real customers
+            print('Rate limit check failed:', error)
+            return True
+
     # Catalog -----------------------------------------------------------
     def list_products(self, include_hidden=False):
         params = {'select': '*', 'order': 'position'}
@@ -144,6 +153,7 @@ class MemoryStore:
     def __init__(self, seed_path: Path | None = None):
         self.lock = threading.RLock()
         self.products, self.bags, self.orders, self.images = {}, {}, {}, {}
+        self.counters = {}
         self.position = itertools.count()
         if seed_path:
             descriptions = {
@@ -153,6 +163,16 @@ class MemoryStore:
             for p in json.loads(seed_path.read_text()):
                 self.products[p['id']] = {'description': descriptions[p['category']], 'care_steps': [], 'status': 'available',
                                           'stock': None, **p, 'revision': 1, 'position': next(self.position)}
+
+    def rate_limit_hit(self, key, limit, window_seconds):
+        import time
+        with self.lock:
+            now = time.monotonic()
+            start, count = self.counters.get(key, (now, 0))
+            if now - start >= window_seconds:
+                start, count = now, 0
+            self.counters[key] = (start, count + 1)
+            return count + 1 <= limit
 
     def list_products(self, include_hidden=False):
         with self.lock:

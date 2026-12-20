@@ -11,6 +11,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field, field_validator
 
 from backend.auth import seller_user
+from backend.security import RateLimit
 
 MAX_IMAGE_BYTES = 4 * 1024 * 1024  # under Vercel (4.5 MB) and AWS Lambda (6 MB) request limits
 
@@ -81,7 +82,7 @@ class OrderStatus(BaseModel):
     status: Literal['paid', 'fulfilled', 'cancelled']
 
 
-router = APIRouter(prefix='/api/seller', dependencies=[Depends(seller_user)])
+router = APIRouter(prefix='/api/seller', dependencies=[Depends(seller_user), Depends(RateLimit('seller', 600, 600))])
 
 
 def store(request: Request):
@@ -110,7 +111,7 @@ def update_product(product_id: str, data: ProductInput, request: Request):
 
 
 @router.post('/images', status_code=201)
-async def upload_image(request: Request):
+async def upload_image(request: Request, _=Depends(RateLimit('upload', 60, 600))):
     content = bytearray()
     async for chunk in request.stream():
         content.extend(chunk)

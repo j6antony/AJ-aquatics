@@ -70,6 +70,7 @@ jobs:
               SupabaseUrl="${{ vars.SUPABASE_URL }}" \
               SupabasePublishableKey="${{ vars.SUPABASE_PUBLISHABLE_KEY }}" \
               SupabaseSecretKey="${{ secrets.SUPABASE_SECRET_KEY }}" \
+              OriginSecret="${{ secrets.ORIGIN_SECRET }}" \
               StripeSecretKey="${{ secrets.STRIPE_SECRET_KEY }}" \
               StripeWebhookSecret="${{ secrets.STRIPE_WEBHOOK_SECRET }}" \
               SellerEmails="${{ vars.SELLER_EMAILS }}" \

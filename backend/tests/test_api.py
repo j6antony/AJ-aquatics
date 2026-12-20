@@ -200,5 +200,49 @@ class CheckoutTests(Base):
         self.assertEqual(self.client.get('/api/orders/session/cs_test_123').json()['status'], 'expired')
 
 
+class SecurityTests(Base):
+    def test_checkout_rate_limit(self):
+        for _ in range(10):
+            self.assertEqual(CheckoutTests.start(self, {'crypt': 1}, ALICE)[0].status_code, 200)
+        r, _ = CheckoutTests.start(self, {'crypt': 1}, ALICE)
+        self.assertEqual(r.status_code, 429)
+        self.assertIn('Retry-After', r.headers)
+        # A different signed-in customer is unaffected
+        self.assertEqual(CheckoutTests.start(self, {'crypt': 1}, BOB)[0].status_code, 200)
+
+    def test_bag_rate_limit_per_user(self):
+        for _ in range(120):
+            self.client.post('/api/bag/change', json={'product_id': 'crypt', 'delta': 0}, headers=ALICE)
+        self.assertEqual(self.client.post('/api/bag/change', json={'product_id': 'crypt', 'delta': 0}, headers=ALICE).status_code, 429)
+        self.assertEqual(self.client.post('/api/bag/change', json={'product_id': 'crypt', 'delta': 0}, headers=BOB).status_code, 200)
+
+    def test_body_size_and_query_limits(self):
+        big = b'{"items":{"a":1}' + b' ' * (65 * 1024) + b'}'
+        r = self.client.post('/api/checkout', content=big, headers={'content-type': 'application/json'})
+        self.assertEqual(r.status_code, 413)
+        self.assertEqual(self.client.get('/api/products?q=' + 'x' * 101).status_code, 422)
+
+    def test_public_catalog_is_edge_cacheable_private_data_is_not(self):
+        self.assertIn('s-maxage', self.client.get('/api/products').headers['cache-control'])
+        self.assertIn('s-maxage', self.client.get('/api/config').headers['cache-control'])
+        self.assertEqual(self.client.get('/api/products', headers=ALICE).headers['cache-control'], 'no-store')
+        self.assertEqual(self.client.get('/api/products/missing').headers['cache-control'], 'no-store')
+        self.assertEqual(self.client.get('/api/bag', headers=ALICE).headers['cache-control'], 'no-store')
+
+    def test_origin_secret_blocks_requests_that_skip_the_cdn(self):
+        with mock.patch.dict(os.environ, {'ORIGIN_SECRET': 's' * 40}):
+            self.assertEqual(self.client.get('/api/products').status_code, 403)
+            ok = self.client.get('/api/products', headers={'x-origin-verify': 's' * 40, 'x-aj-client-ip': '9.9.9.9'})
+            self.assertEqual(ok.status_code, 200)
+
+    def test_junk_tokens_never_reach_supabase(self):
+        from backend.auth import SupabaseAuth
+        auth = SupabaseAuth('https://example.invalid', 'key')
+        with mock.patch.object(auth.http, 'get') as get:
+            self.assertIsNone(auth.get_user('not-a-jwt'))
+            self.assertIsNone(auth.get_user('x' * 5000))
+            get.assert_not_called()
+
+
 if __name__ == '__main__':
     unittest.main()

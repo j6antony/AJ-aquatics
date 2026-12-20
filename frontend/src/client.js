@@ -30,7 +30,9 @@ function message(data) {
 
 /** JSON API call. Pass `body` to POST (or set `method`); `raw` sends a Blob/File as-is. */
 export async function api(path, {body, method, raw} = {}) {
-  const token = await accessToken();
+  // Public catalog/config calls go without a token so the CDN can serve them from cache.
+  const isPublic = /^\/(products|config)(\/|\?|$)/.test(path) && !body;
+  const token = isPublic ? null : await accessToken();
   const headers = {...(token ? {Authorization: 'Bearer ' + token} : {})};
   if (body !== undefined && !raw) headers['Content-Type'] = 'application/json';
   if (raw) headers['Content-Type'] = 'application/octet-stream';

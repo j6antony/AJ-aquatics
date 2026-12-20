@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from backend.auth import optional_user
+from backend.security import RateLimit
 
 router = APIRouter(prefix='/api')
 
@@ -43,7 +44,8 @@ class CheckoutRequest(BaseModel):
 
 
 @router.post('/checkout')
-def create_checkout(data: CheckoutRequest, request: Request, user=Depends(optional_user)):
+def create_checkout(data: CheckoutRequest, request: Request, user=Depends(optional_user),
+                    _=Depends(RateLimit('checkout', 10, 600)), __=Depends(RateLimit('checkout-ip', 20, 600, per_user=False))):
     if not checkout_enabled():
         raise HTTPException(503, 'Checkout is not available yet. Please check back soon.')
     store = request.app.state.store
@@ -136,7 +138,7 @@ async def stripe_webhook(request: Request):
 
 
 @router.get('/orders/session/{session_id}')
-def order_by_session(session_id: str, request: Request):
+def order_by_session(session_id: str, request: Request, _=Depends(RateLimit('order-lookup', 60, 60, per_user=False))):
     """Confirmation page lookup. Checkout session ids are unguessable; no address is returned."""
     if not session_id.startswith('cs_') or len(session_id) > 255:
         raise HTTPException(404, 'Order not found')
