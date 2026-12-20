@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client';
 import articles from './articles.json';
 import './styles.css';
 import Seller from './Seller.jsx';
+import Home from './Home.jsx';
 import {api, auth, loadConfig, money as cents} from './client.js';
 
 const labels = {plants: 'Aquatic plants', shrimp: 'Shrimp & friends', essentials: 'Aquascaping essentials'};
@@ -290,13 +291,7 @@ function App() {
     </div>
   </section> : <article className="article"><h1>Product not found.</h1><a href="#shop">Back to the collection ↗</a></article>;
 
-  const home = <>
-    <section className="hero"><div className="hero-content"><p className="eyebrow">AJ AQUATICS — ROOTED IN NATURE</p><h1>A little wilderness.<br/>Underwater.</h1><p>Living greens. Tiny creatures. A world of your own.<br/>Find the next addition to your aquascape.</p><a className="button" href="#shop">EXPLORE THE COLLECTION <span>↗</span></a></div><span className="hero-number">THE LIVING COLLECTION / 01</span></section>
-    <nav className="category-bar" aria-label="Collections">{[['', 'SHOP ALL'], ['plants', 'AQUATIC PLANTS'], ['shrimp', 'SHRIMP & FRIENDS'], ['essentials', 'ESSENTIALS']].map(([key, label]) => <a key={key} href={'#shop' + (key ? '/' + key : '')}>{label}<span>↗</span></a>)}</nav>
-    <section className="section"><div className="section-heading"><div><p className="eyebrow">SMALL ADDITIONS. BIG DIFFERENCE.</p><h2>Meet your next inhabitants.</h2></div><a className="underlink" href="#shop">VIEW ALL ↗</a></div><div className="grid">{products.slice(0, 4).map(card)}</div></section>
-    <section className="editorial"><div className="editorial-image" role="img" aria-label="Lush green moss and driftwood in an underwater aquascape"/><div className="editorial-copy"><p className="eyebrow">MORE THAN A FISH TANK.</p><h2>Your own<br/>piece of wild.</h2><p>A quiet corner. A living landscape. Something that grows with you. We believe the best aquascapes start with curiosity — and a few good plants.</p><a className="underlink" href="#about">GET TO KNOW AJ AQUATICS ↗</a></div></section>
-    <section className="values"><div><b>01 /</b><h3>START SMALL, GROW WILD</h3><p>From your first fern to your next planted world. Find something for every stage.</p></div><div><b>02 /</b><h3>THE LITTLE THINGS MATTER</h3><p>Explore plants, freshwater shrimp and the tools that bring a landscape together.</p></div><div><b>03 /</b><h3>A LITTLE KNOW-HOW</h3><p>Get to know your new inhabitants in our <a className="underlink" href="#guides">care & field notes ↗</a>.</p></div></section>
-  </>;
+  const home = <Home products={products} card={card}/>;
 
   const content = loading ? <article className="article" role="status">Loading your little world…</article>
     : error ? <article className="article" role="alert"><h1>We’ll be right back.</h1><p>{error}</p><button className="button dark" onClick={() => location.reload()}>TRY AGAIN ↗</button></article>

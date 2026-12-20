@@ -21,7 +21,10 @@ Stripe ──► /api/stripe/webhook ──────────────�
 
 - **Accounts**: the browser signs in with `supabase-js`; FastAPI verifies the access token with Supabase on each request. Guests can shop and check out; signed-in bags sync across devices and merge with the guest bag on sign-in.
 - **Checkout**: `POST /api/checkout` prices every line from the database (never the browser), checks availability/stock, records a `pending` order and redirects to Stripe Checkout. Stripe's signed webhook marks the order `paid` exactly once (`complete_order` SQL function), decrements tracked stock (auto sold-out at 0) and clears the buyer's saved bag. Shipping: flat `SHIPPING_CENTS`, free over `FREE_SHIPPING_OVER_CENTS`, Canada only by default.
-- **Seller workspace** (`/#seller`): available to signed-in accounts whose **confirmed** email is listed in `SELLER_EMAILS`. Add/edit products, upload photos (resized to WebP and stored in the `product-images` Supabase bucket), track stock, and view/fulfil orders (with shipping addresses).
+- **Home page**: Apple-style scroll scenes: the hero photo zooms out into a framed window, a pinned hand-drawn aquascape deepens from surface to substrate while three stories swap in, the brand statement fills in word by word, and the product row glides sideways. Motion switches off for visitors with *reduce motion* enabled, and all content stays readable without it.
+- **Admin** (`/#admin`): dedicated sign-in page. Opens on a **sales dashboard**: revenue, orders, average order, units, customers and checkout completion versus the previous period, a revenue trend, top products, sales by collection, orders to ship and low-stock alerts (7/30/90 days or 12 months, every chart also available as a table). Set `STORE_TIMEZONE` (default `America/Toronto`).
+- **Abuse protection**: the catalog is served from the CDN cache (30 s), so traffic floods mostly never reach the server; per-user/per-IP rate limits on checkout, bag, orders and admin endpoints (HTTP 429); request-size caps; junk login tokens rejected without a database call; strict Content-Security-Policy, HSTS and anti-framing headers. Network-level DDoS is absorbed by Vercel's edge (or CloudFront + AWS Shield Standard).
+- **Admin workspace** (`/#admin`, also `/#seller`): available to signed-in accounts whose **confirmed** email is listed in `SELLER_EMAILS`. Add/edit products, upload photos (resized to WebP and stored in the `product-images` Supabase bucket), track stock, and view/fulfil orders (with shipping addresses).
 - **Security**: RLS is enabled on every table; anonymous users can only read visible products; customers can only read their own bag/orders; all writes go through the backend's server-only secret key. Supabase's security advisor reports 0 findings. Migrations are in `supabase/migrations/` (already applied to the project).
 
 ## Local development
@@ -67,6 +70,8 @@ Covers catalog, auth-guarded bags and isolation, seller authorization, product e
 5. **Supabase Auth** → Authentication → URL Configuration: set *Site URL* to your Vercel/custom domain and add it to *Redirect URLs*.
 6. Custom domain: Vercel → Project → Settings → Domains.
 
+**Recommended Vercel protections** (dashboard → Project → Firewall): add a rate-limit rule for `/api/*` (e.g. 300 requests per minute per IP), keep *Attack Challenge Mode* ready to switch on during an attack, and set a spend limit under Settings → Billing so a flood can't run up costs. In Supabase → Authentication → Rate limits / Attack protection, keep the default limits and consider enabling CAPTCHA (Cloudflare Turnstile) on sign-up.
+
 Uploads are limited to 4 MB per photo (Vercel's request limit is 4.5 MB). Vercel's Hobby plan is for non-commercial use — use Pro for a shop taking payments.
 
 ## Deploying to AWS (optional alternative)
@@ -75,7 +80,7 @@ The AWS job in `.github/workflows/deploy.yml` is off until you set the repositor
 
 1. **Deploy role** — in the AWS console (region `ca-central-1`) → CloudFormation → *Create stack* → upload `infra/github-deploy-role.yaml`. (Set `CreateOidcProvider=false` if your account already has the GitHub OIDC provider.) Copy the `DeployRoleArn` output.
 2. **GitHub → Settings → Environments → `production`** — add:
-   - Secrets: `AWS_DEPLOY_ROLE_ARN`, `SUPABASE_SECRET_KEY`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (can be blank on the first deploy)
+   - Secrets: `AWS_DEPLOY_ROLE_ARN`, `ORIGIN_SECRET` (any random 32+ character string), `SUPABASE_SECRET_KEY`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (can be blank on the first deploy)
    - Variables: `SUPABASE_URL` = `https://tdwkzzvlranhjnnuadkx.supabase.co`, `SUPABASE_PUBLISHABLE_KEY` = `sb_publishable_A1Tp4gDFQ6T9s1dfIJpYmA_fqdI1duS`, `SELLER_EMAILS`; optional `SITE_URL`, `SHIPPING_CENTS`, `FREE_SHIPPING_OVER_CENTS`, `STRIPE_AUTOMATIC_TAX`, `DOMAIN_NAME` + `ACM_CERTIFICATE_ARN` (certificate must be in `us-east-1`)
 3. **Push/merge to `main`** — `.github/workflows/deploy.yml` runs the tests, builds, `sam deploy`s the stack, uploads the site and prints the site URL and Stripe webhook URL in the run summary.
 4. **Stripe** — Dashboard → Developers → Webhooks → add the printed `…/api/stripe/webhook` URL with events `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`. Save its signing secret as `STRIPE_WEBHOOK_SECRET` and re-run the workflow.
