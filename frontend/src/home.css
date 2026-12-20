@@ -20,24 +20,13 @@
 .h-cue i::after{content:'';position:absolute;left:0;top:-46px;width:1px;height:46px;background:#fff;animation:cue 2.2s ease-in-out infinite}
 @keyframes cue{to{transform:translateY(92px)}}
 
-/* 2. The dive: pinned aquascape, water deepens as you descend, stories swap in */
-.dive{height:340vh;position:relative}
+/* 2. Growth: a pinned 3D plant grows from cutting to full bush as you scroll, stories swap in */
+.dive{height:420vh;position:relative}
 .dive-stage{position:sticky;top:0;height:100vh;overflow:hidden}
-.dive-water{position:absolute;inset:0;background:#2f6f5d;background:linear-gradient(180deg,
-  color-mix(in oklab,#b9e3d3,#0b2a22 calc(var(--p) * 80%)),
-  color-mix(in oklab,#5fa894,#06180f calc(var(--p) * 85%)))}
-.scape{position:absolute;inset:0;width:100%;height:100%}
-.scape g{transform-box:view-box}
-.scape-rays{opacity:calc(1 - var(--p) * .85);transform:translateY(calc(var(--p) * -60px))}
-.scape-far{opacity:calc(.6 + var(--p) * .4);transform:translateY(calc(var(--p) * -20px))}
-.scape-mid{transform:translateY(calc(var(--p) * -45px))}
-.scape-near{transform:translateY(calc(var(--p) * -80px))}
-.shrimp-path{transform:translateX(calc(var(--p) * 170px))}
-.sway{animation:sway 6s ease-in-out infinite alternate}
-.sway.slow{animation-duration:9s;transform-box:fill-box;transform-origin:50% 100%}
-@keyframes sway{from{transform:rotate(-2.5deg)}to{transform:rotate(2.5deg)}}
-.bubble{transform-box:fill-box;animation:rise 7s linear infinite;opacity:0}
-@keyframes rise{0%{transform:translateY(0);opacity:0}10%{opacity:1}85%{opacity:.8}100%{transform:translateY(-460px);opacity:0}}
+.dive-water{position:absolute;inset:0;background:radial-gradient(120% 90% at 62% 0%,#6fb7a2 0%,#2a6a5f 38%,#123a36 72%,#0b2624 100%)}
+.dive.no-3d .dive-water{background:linear-gradient(rgba(10,38,36,.25),rgba(10,38,36,.55)),url('/assets/hero.jpg') center/cover}
+.plant-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;opacity:0;transition:opacity .8s ease}
+.dive.ready .plant-canvas{opacity:1}
 .dive-copy{position:absolute;left:max(6vw,20px);top:50%;transform:translateY(-50%);width:min(440px,calc(100% - 40px));background:rgba(246,246,240,.95);color:var(--ink);border-radius:22px;padding:30px 32px;display:grid;box-shadow:0 30px 60px -30px rgba(0,0,0,.45)}
 .depth{grid-area:1/1;align-self:start;display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#5f6b5b;margin-bottom:12px}
 .depth b{font-weight:600;color:var(--ink)}
@@ -75,9 +64,8 @@
 
 @media(max-width:760px){
   .h-hero{height:150vh}
-  .dive{height:300vh}
+  .dive{height:360vh}
   .dive-copy{top:16px;bottom:auto;left:16px;right:16px;width:auto;transform:none;padding:20px 22px}
-  .scape{height:115%;top:auto;bottom:0}
   .story h2{font-size:30px}
   .story p{font-size:15px;margin-bottom:14px}
   .statement{height:200vh}
@@ -90,6 +78,5 @@
   .dive-stage{min-height:100vh}
   .story{opacity:1;transform:none;grid-area:auto;pointer-events:auto;margin-bottom:18px}
   .statement .w{color:var(--ink)}
-  .sway,.bubble,.h-cue i::after{animation:none}
-  .bubble{opacity:.6}
+  .h-cue i::after{animation:none}
 }

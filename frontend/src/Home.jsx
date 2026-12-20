@@ -33,81 +33,47 @@ function useScenes(deps) {
 }
 
 const STORIES = [
-  {title: 'Living greens.', body: 'Anubias, Java fern, Bucephalandra and crypts: easy, slow-growing plants that turn bare rock and wood into a landscape.', link: ['#shop/plants', 'Shop aquatic plants']},
-  {title: 'Tiny creatures.', body: 'Cherry and jelly shrimp and nerite snails bring colour and movement to the scape, and help keep it tidy.', link: ['#shop/shrimp', 'Meet shrimp & friends']},
-  {title: 'A world of your own.', body: 'A good pair of scissors and tweezers, and every trim and planting is yours to shape. It grows with you.', link: ['#shop/essentials', 'Find the essentials']},
+  {title: 'Plant it.', body: 'Every lush aquascape starts with a single cutting, pressed gently into rich aquasoil.', link: ['#shop/plants', 'Shop aquatic plants']},
+  {title: 'Let it root.', body: 'Out of sight, fine white roots reach through the substrate and anchor it for the long run.', link: ['#shop/essentials', 'Find the essentials']},
+  {title: 'Watch it climb.', body: 'With good light and a little patience, new shoots rise toward the surface, a pair of leaves at a time.', link: ['#guides', 'Read the care notes']},
+  {title: 'Let it thrive.', body: 'Fully grown, the tips blush pink in bright light and the leaves bead with tiny bubbles of oxygen.', link: ['#shop/shrimp', 'Add a little life']},
 ];
-const DEPTHS = ['Surface', 'Midground', 'Substrate'];
+const STAGES = ['Planting', 'Rooting', 'Growing', 'Thriving'];
+const STAGE_STARTS = [0, 0.14, 0.38, 0.76]; // matches the growth timeline in PlantScene.js
 const STATEMENT = 'A quiet corner. A living landscape. Something that grows with you. The best aquascapes start with curiosity, and a few good plants.';
 
-function Leaf({x, y, r, s = 1, c}) {
-  return <ellipse cx={x} cy={y} rx={14 * s} ry={34 * s} transform={`rotate(${r} ${x} ${y})`} fill={c}/>;
-}
-
-/** Hand-drawn aquascape: light from the top left, five depth layers, shadow planes on rock and wood. */
-function Aquascape() {
-  return <svg className="scape" viewBox="0 0 1200 700" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
-    <defs>
-      <linearGradient id="sand" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#e3d4ac"/><stop offset="1" stopColor="#b89f6c"/></linearGradient>
-      <linearGradient id="rock" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#a3aea9"/><stop offset="1" stopColor="#6d7a75"/></linearGradient>
-      <linearGradient id="wood" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#8a6440"/><stop offset="1" stopColor="#5a3c22"/></linearGradient>
-      <linearGradient id="ray" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#fff" stopOpacity=".35"/><stop offset="1" stopColor="#fff" stopOpacity="0"/></linearGradient>
-    </defs>
-    <g className="scape-rays">
-      <polygon points="160,0 260,0 520,700 330,700" fill="url(#ray)"/>
-      <polygon points="430,0 490,0 760,700 640,700" fill="url(#ray)"/>
-      <polygon points="700,0 820,0 1080,700 900,700" fill="url(#ray)"/>
-    </g>
-    <g className="scape-far">
-      {[80, 190, 300, 860, 980, 1090].map((x, i) => <path key={x} className="sway slow" style={{animationDelay: -i * 0.7 + 's'}}
-        d={`M${x},640 C${x - 20},520 ${x + 25},430 ${x + 5},${300 + (i % 3) * 40}`} stroke="#6fa58b" strokeOpacity=".45" strokeWidth="16" fill="none" strokeLinecap="round"/>)}
-    </g>
-    <g className="scape-mid">
-      <path d="M0,610 C220,560 420,600 600,585 C820,566 1000,600 1200,575 L1200,820 L0,820 Z" fill="url(#sand)"/>
-      <rect x="0" y="700" width="1200" height="140" fill="#b89f6c"/>
-      <path d="M340,600 C350,500 420,440 500,450 C560,458 600,520 610,598 Z" fill="url(#rock)"/>
-      <path d="M500,450 C560,458 600,520 610,598 L520,598 C540,540 530,480 500,450 Z" fill="#5d6964"/>
-      <path d="M350,560 C370,490 420,452 492,451" stroke="#d3dcd7" strokeWidth="5" fill="none" strokeLinecap="round"/>
-      <path d="M760,595 C770,520 820,480 880,488 C930,495 960,545 962,596 Z" fill="url(#rock)"/>
-      <path d="M880,488 C930,495 960,545 962,596 L900,596 C910,550 905,510 880,488 Z" fill="#5d6964"/>
-      <path d="M770,560 C785,515 820,490 872,488" stroke="#d3dcd7" strokeWidth="4" fill="none" strokeLinecap="round"/>
-      <ellipse cx="480" cy="602" rx="150" ry="12" fill="#8a7650" opacity=".45"/>
-      <ellipse cx="865" cy="600" rx="110" ry="10" fill="#8a7650" opacity=".45"/>
-    </g>
-    <g className="scape-near">
-      <path className="wood" d="M150,610 C260,560 380,520 560,470 C700,432 820,380 1010,300 L1030,330 C850,410 720,470 600,505 C430,555 300,590 190,630 Z" fill="url(#wood)"/>
-      <path d="M190,630 C300,590 430,555 600,505 C720,470 850,410 1030,330 L1022,318 C850,398 720,456 598,490 C430,540 300,578 175,618 Z" fill="#4a3019"/>
-      <path d="M160,606 C270,556 390,516 560,466 C700,428 820,376 1005,296" stroke="#b48a5f" strokeWidth="4" fill="none" strokeLinecap="round"/>
-      {[[260, 560], [300, 548], [610, 470], [655, 458], [700, 446], [930, 335], [965, 320]].map(([x, y], i) =>
-        <circle key={i} cx={x} cy={y} r={16 + (i % 3) * 5} fill={i % 2 ? '#2f7d43' : '#3f9a55'}/>)}
-      {[[90, 640, 1], [130, 645, .8], [1080, 640, 1.1], [1130, 646, .9], [700, 600, .8]].map(([x, y, s], i) =>
-        <g key={i} className="sway" style={{animationDelay: -i * 0.9 + 's', transformOrigin: `${x}px ${y}px`}}>
-          <path d={`M${x},${y} C${x - 6},${y - 60 * s} ${x + 6},${y - 120 * s} ${x},${y - 170 * s}`} stroke="#2e6f3d" strokeWidth="5" fill="none"/>
-          <Leaf x={x - 16 * s} y={y - 60 * s} r={-35} s={s} c="#3f9a55"/>
-          <Leaf x={x + 16 * s} y={y - 95 * s} r={35} s={s} c="#56b06a"/>
-          <Leaf x={x - 12 * s} y={y - 135 * s} r={-25} s={s * .85} c="#3f9a55"/>
-          <Leaf x={x + 6} y={y - 175 * s} r={10} s={s * .7} c="#6cc27d"/>
-        </g>)}
-      <g className="shrimp-path">
-        {[0, 1].map(i => <g key={i} className="shrimp" transform={`translate(${380 + i * 340} ${i ? 418 : 512}) rotate(${-14}) scale(${i ? .85 : 1})`}>
-          <path d="M0,0 C10,-18 40,-24 62,-14 C72,-9 76,0 70,6 C50,14 20,14 0,8 Z" fill="#d8342c"/>
-          <path d="M30,-16 C42,-18 58,-14 66,-8" stroke="#f07a6f" strokeWidth="3" fill="none" strokeLinecap="round"/>
-          <path d="M0,4 L-14,-6 L-16,10 Z" fill="#b72a22"/>
-          <path d="M68,-6 C90,-26 110,-30 130,-26 M68,-4 C92,-16 112,-14 128,-6" stroke="#b72a22" strokeWidth="1.5" fill="none"/>
-          {[14, 26, 38, 50].map(l => <path key={l} d={`M${l},10 l-4,12`} stroke="#b72a22" strokeWidth="2"/>)}
-          <circle cx="60" cy="-6" r="2.6" fill="#1a1a1a"/>
-        </g>)}
-      </g>
-    </g>
-    <g className="bubbles">
-      {[[540, 430, 0], [552, 470, 1.4], [890, 470, .6], [900, 520, 2.1], [200, 520, 1]].map(([x, y, d], i) =>
-        <circle key={i} className="bubble" cx={x} cy={y} r={4 + (i % 3) * 2} style={{animationDelay: d + 's'}} fill="none" stroke="#fff" strokeOpacity=".7" strokeWidth="1.5"/>)}
-    </g>
-  </svg>;
+/** The 3D growth scene, loaded only when the visitor nears it. Falls back to a still photo without WebGL. */
+function PlantStage({stage}) {
+  const canvas = useRef(null);
+  useEffect(() => {
+    const el = canvas.current, section = el?.closest('.dive'); if (!el || !section) return;
+    let scene = null, cancelled = false, visible = false;
+    const start = async () => {
+      if (scene || cancelled) return;
+      try {
+        const {createPlantScene} = await import('./PlantScene.js');
+        if (cancelled) return;
+        scene = createPlantScene(el, {mobile: window.innerWidth <= 760});
+        stage.current = scene;
+        if (reduceMotion()) scene.renderStill(1);
+        else { scene.setProgress(section.lastProgress || 0); scene.setActive(visible); }
+        section.classList.add('ready');
+      } catch {
+        section.classList.add('no-3d');
+      }
+    };
+    const near = new IntersectionObserver(([e]) => { if (e.isIntersecting) start(); }, {rootMargin: '800px 0px'});
+    const onScreen = new IntersectionObserver(([e]) => { visible = e.isIntersecting; if (!reduceMotion()) scene?.setActive(visible); });
+    near.observe(section); onScreen.observe(section);
+    const ro = new ResizeObserver(() => { if (reduceMotion()) scene?.renderStill(1); else scene?.setProgress(section.lastProgress || 0); });
+    ro.observe(el);
+    return () => { cancelled = true; near.disconnect(); onScreen.disconnect(); ro.disconnect(); scene?.dispose(); stage.current = null; };
+  }, []);
+  return <canvas className="plant-canvas" ref={canvas} role="img" aria-label="A 3D aquarium plant growing from a planted cutting to a full bush with pink tips"/>;
 }
 
 export default function Home({products, card}) {
-  const dive = useRef(null), statement = useRef(null), rail = useRef(null), railTrack = useRef(null);
+  const dive = useRef(null), plant = useRef(null), statement = useRef(null), rail = useRef(null), railTrack = useRef(null);
   useScenes([products.length]);
 
   // Dive: swap the active story and depth label as the visitor scrolls down through the water.
@@ -115,10 +81,12 @@ export default function Home({products, card}) {
     const el = dive.current; if (!el) return;
     let last = -1;
     el.onProgress = p => {
-      const i = Math.min(STORIES.length - 1, Math.floor(p * STORIES.length));
+      el.lastProgress = p;
+      plant.current?.setProgress(p);
+      const i = STAGE_STARTS.findLastIndex(start => p >= start);
       if (i === last) return; last = i;
       el.querySelectorAll('.story').forEach((s, j) => s.classList.toggle('on', j === i));
-      el.querySelector('.depth b').textContent = DEPTHS[i];
+      el.querySelector('.depth b').textContent = STAGES[i];
       el.querySelectorAll('.depth li').forEach((s, j) => s.classList.toggle('on', j <= i));
     };
     el.onProgress(0);
@@ -155,16 +123,16 @@ export default function Home({products, card}) {
           <p>Living greens. Tiny creatures. A world of your own.</p>
           <div className="h-actions"><a className="button" href="#shop">EXPLORE THE COLLECTION <span>↗</span></a><a className="h-ghost" href="#guides">Care & field notes</a></div>
         </div>
-        <span className="h-cue" aria-hidden="true">Scroll to dive<i/></span>
+        <span className="h-cue" aria-hidden="true">Scroll to grow<i/></span>
       </div>
     </section>
 
-    <section className="dive" data-scene ref={dive} aria-label="Inside an aquascape">
+    <section className="dive" data-scene ref={dive} aria-label="How an aquarium plant grows">
       <div className="dive-stage">
         <div className="dive-water"/>
-        <Aquascape/>
+        <PlantStage stage={plant}/>
         <div className="dive-copy">
-          <div className="depth" aria-hidden="true"><b>Surface</b><ol>{DEPTHS.map(d => <li key={d}/>)}</ol></div>
+          <div className="depth" aria-hidden="true"><b>Planting</b><ol>{STAGES.map(d => <li key={d}/>)}</ol></div>
           {STORIES.map((s, i) => <article className={'story' + (i === 0 ? ' on' : '')} key={s.title}>
             <h2>{s.title}</h2><p>{s.body}</p><a className="underlink" href={s.link[0]}>{s.link[1]} ↗</a>
           </article>)}
