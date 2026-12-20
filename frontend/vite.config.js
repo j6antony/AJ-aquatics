@@ -1,2 +1,3 @@
 import { defineConfig } from 'vite';
-export default defineConfig({server:{proxy:{'/api':{target:'http://127.0.0.1:8000',xfwd:false},'/uploads':'http://127.0.0.1:8000'}}});
+// In development Vite proxies the API to FastAPI on port 8000.
+export default defineConfig({server: {proxy: {'/api': 'http://127.0.0.1:8000'}}});

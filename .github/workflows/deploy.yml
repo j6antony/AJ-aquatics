@@ -1,0 +1,91 @@
+name: Test and deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ca-central-1
+  STACK_NAME: aj-aquatics
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.13'}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22', cache: npm, cache-dependency-path: frontend/package-lock.json}
+      - run: pip install -r backend/requirements.txt
+      - run: python -m unittest discover -s backend/tests -t . -v
+      - run: npm ci --prefix frontend && npm run build --prefix frontend
+
+  deploy:
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.13'}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22', cache: npm, cache-dependency-path: frontend/package-lock.json}
+      - uses: aws-actions/setup-sam@v2
+        with: {use-installer: true}
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Build Lambda package (arm64 / Python 3.13)
+        run: |
+          mkdir -p build/lambda
+          pip install -r backend/requirements.txt -t build/lambda \
+            --platform manylinux2014_aarch64 --implementation cp --python-version 3.13 --only-binary=:all:
+          cp -r backend build/lambda/ && rm -rf build/lambda/backend/tests && find build/lambda/backend -name __pycache__ -prune -exec rm -rf {} +
+
+      - name: Build frontend
+        run: npm ci --prefix frontend && npm run build --prefix frontend
+
+      - name: Deploy stack
+        run: |
+          sam deploy --template-file infra/template.yaml --stack-name "$STACK_NAME" \
+            --resolve-s3 --capabilities CAPABILITY_IAM --no-confirm-changeset --no-fail-on-empty-changeset \
+            --parameter-overrides \
+              SupabaseUrl="${{ vars.SUPABASE_URL }}" \
+              SupabasePublishableKey="${{ vars.SUPABASE_PUBLISHABLE_KEY }}" \
+              SupabaseSecretKey="${{ secrets.SUPABASE_SECRET_KEY }}" \
+              StripeSecretKey="${{ secrets.STRIPE_SECRET_KEY }}" \
+              StripeWebhookSecret="${{ secrets.STRIPE_WEBHOOK_SECRET }}" \
+              SellerEmails="${{ vars.SELLER_EMAILS }}" \
+              SiteUrl="${{ vars.SITE_URL }}" \
+              ShippingCents="${{ vars.SHIPPING_CENTS || '1500' }}" \
+              FreeShippingOverCents="${{ vars.FREE_SHIPPING_OVER_CENTS || '10000' }}" \
+              StripeAutomaticTax="${{ vars.STRIPE_AUTOMATIC_TAX || '0' }}" \
+              DomainName="${{ vars.DOMAIN_NAME }}" \
+              AcmCertificateArn="${{ vars.ACM_CERTIFICATE_ARN }}"
+
+      - name: Upload site and invalidate cache
+        run: |
+          out() { aws cloudformation describe-stacks --stack-name "$STACK_NAME" --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }
+          BUCKET=$(out BucketName); DIST=$(out DistributionId)
+          aws s3 sync frontend/dist "s3://$BUCKET" --delete --exclude index.html --cache-control "public,max-age=31536000,immutable"
+          aws s3 cp frontend/dist/index.html "s3://$BUCKET/index.html" --cache-control "no-cache"
+          aws cloudfront create-invalidation --distribution-id "$DIST" --paths "/index.html" "/" > /dev/null
+          echo "### Deployed :rocket:" >> "$GITHUB_STEP_SUMMARY"
+          echo "Site: $(out SiteUrl)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Stripe webhook URL: $(out StripeWebhookUrl)" >> "$GITHUB_STEP_SUMMARY"

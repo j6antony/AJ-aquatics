@@ -1,61 +1,67 @@
-# AJ Aquatics — React + FastAPI
+# AJ Aquatics — React + FastAPI + Supabase + Stripe, hosted on AWS
 
-A local rebuild of the original Plants Website project. It preserves the original AJ Aquatics styling, generated hero, ten-product sample catalog, category pages, product details, field notes, story, FAQ, search, sorting and shopping bag. React owns the UI; Python/FastAPI serves the API and production frontend. No Sites runtime or Supabase dependency.
+An online shop for aquatic plants, shrimp and aquascaping tools (Canada, CAD).
 
-## Run locally
+| Piece | What it does |
+|---|---|
+| **React (Vite)** `frontend/` | Storefront, bag, account, checkout, order history, seller workspace |
+| **FastAPI** `backend/` | Catalog, saved bags, Stripe Checkout + webhook, seller API, image processing |
+| **Supabase** (project *AJ Aquatics*, `ca-central-1`) | Postgres (products, bags, orders), Auth (sign-up, email confirmation, password reset), Storage (product photos) |
+| **Stripe Checkout** | Card payments, Canadian shipping address, receipts, optional automatic tax |
+| **AWS** `infra/` | S3 + CloudFront for the site; Lambda (arm64, Python 3.13) + API Gateway for `/api/*`. Deployed by GitHub Actions |
 
-From this directory:
-
-```sh
-python3 -m venv .venv
-.venv/bin/pip install -r backend/requirements.txt
-npm install --prefix frontend
-npm run build --prefix frontend
-.venv/bin/python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000 --no-proxy-headers
+```
+Browser ──► CloudFront ──┬─► S3 (React build)
+                         └─► /api/* ─► API Gateway ─► Lambda (FastAPI) ─┬─► Supabase (DB, Auth, Storage)
+Stripe ──► /api/stripe/webhook ─────────────────────────────────────────┘   └─► Stripe API
 ```
 
-Open http://127.0.0.1:8000. API documentation: http://127.0.0.1:8000/docs.
+## How it works
 
-For frontend development, keep FastAPI running and run `npm run dev --prefix frontend` in a second terminal. Vite proxies `/api` to FastAPI. Node is only the frontend build/development tool, not a backend service.
+- **Accounts**: the browser signs in with `supabase-js`; FastAPI verifies the access token with Supabase on each request. Guests can shop and check out; signed-in bags sync across devices and merge with the guest bag on sign-in.
+- **Checkout**: `POST /api/checkout` prices every line from the database (never the browser), checks availability/stock, records a `pending` order and redirects to Stripe Checkout. Stripe's signed webhook marks the order `paid` exactly once (`complete_order` SQL function), decrements tracked stock (auto sold-out at 0) and clears the buyer's saved bag. Shipping: flat `SHIPPING_CENTS`, free over `FREE_SHIPPING_OVER_CENTS`, Canada only by default.
+- **Seller workspace** (`/#seller`): available to signed-in accounts whose **confirmed** email is listed in `SELLER_EMAILS`. Add/edit products, upload photos (resized to WebP and stored in the `product-images` Supabase bucket), track stock, and view/fulfil orders (with shipping addresses).
+- **Security**: RLS is enabled on every table; anonymous users can only read visible products; customers can only read their own bag/orders; all writes go through the backend's server-only secret key. Supabase's security advisor reports 0 findings. Migrations are in `supabase/migrations/` (already applied to the project).
 
-## Accounts and saved bags
-
-Python's built-in SQLite stores users, sessions and bags in `backend/aquatics.sqlite3` (gitignored). Passwords use salted scrypt hashes; session cookies are HTTP-only. Bag endpoints scope every query to the authenticated user. Guest bags stay in localStorage and merge on sign-in using the greater quantity per product so a repeated merge is safe. Signing out hides the account's bag. Set `AJ_DATABASE` to change the database path; back up this file to retain accounts.
-
-This is a local development storefront. Email verification and password recovery are not configured. Checkout/payments are not connected. Before deployment, enable HTTPS, set `AJ_COOKIE_SECURE=1`, configure trusted proxy/host handling and real account recovery, and finalize store policies and inventory. No existing Supabase users or bags were migrated.
-
-## Checks
+## Local development
 
 ```sh
-.venv/bin/pip install httpx
-.venv/bin/python -m unittest discover -s backend/tests -v
+cp .env.example .env            # fill in SUPABASE_SECRET_KEY, Stripe test keys, SELLER_EMAILS
+python3 -m venv .venv && .venv/bin/pip install -r backend/requirements.txt
+npm install --prefix frontend && npm run build --prefix frontend
+.venv/bin/python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+```
+
+Open http://127.0.0.1:8000 (API docs at `/docs`). For hot reload run `npm run dev --prefix frontend` alongside (Vite proxies `/api`).
+Without `SUPABASE_URL`/`SUPABASE_SECRET_KEY` the API runs in **demo mode**: in-memory sample catalog, no accounts.
+
+Test payments locally with the Stripe CLI: `stripe listen --forward-to localhost:8000/api/stripe/webhook` (put the printed `whsec_…` in `.env`) and pay with card `4242 4242 4242 4242`.
+
+## Tests
+
+```sh
+.venv/bin/python -m unittest discover -s backend/tests -t . -v
 npm run build --prefix frontend
 ```
 
-Tests cover catalog search/category filtering, authentication, logout, bag persistence, per-user isolation, invalid quantities/products and cross-origin writes.
+Covers catalog, auth-guarded bags and isolation, seller authorization, product editing and conflicts, image validation, server-side checkout pricing, shipping rules, stock limits, webhook signature checking, idempotent payment completion, stock decrement, bag clearing, order history and fulfilment.
 
-## Content and assets
+## Deploying to AWS (one-time setup)
 
-- `backend/products.json`: initial catalog seed; imported once into SQLite. Subsequent edits come from the seller workspace.
-- `frontend/src/articles.json`: original informational pages, with privacy copy updated for this backend.
-- `frontend/public/assets/hero.jpg`: original generated aquatic hero.
-- Product images retain the original temporary Aquascape Room reference URLs. Replace them with owned/licensed photography before commercial launch.
+1. **Deploy role** — in the AWS console (region `ca-central-1`) → CloudFormation → *Create stack* → upload `infra/github-deploy-role.yaml`. (Set `CreateOidcProvider=false` if your account already has the GitHub OIDC provider.) Copy the `DeployRoleArn` output.
+2. **GitHub → Settings → Environments → `production`** — add:
+   - Secrets: `AWS_DEPLOY_ROLE_ARN`, `SUPABASE_SECRET_KEY`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (can be blank on the first deploy)
+   - Variables: `SUPABASE_URL` = `https://tdwkzzvlranhjnnuadkx.supabase.co`, `SUPABASE_PUBLISHABLE_KEY` = `sb_publishable_A1Tp4gDFQ6T9s1dfIJpYmA_fqdI1duS`, `SELLER_EMAILS`; optional `SITE_URL`, `SHIPPING_CENTS`, `FREE_SHIPPING_OVER_CENTS`, `STRIPE_AUTOMATIC_TAX`, `DOMAIN_NAME` + `ACM_CERTIFICATE_ARN` (certificate must be in `us-east-1`)
+3. **Push/merge to `main`** — `.github/workflows/deploy.yml` runs the tests, builds, `sam deploy`s the stack, uploads the site and prints the site URL and Stripe webhook URL in the run summary.
+4. **Stripe** — Dashboard → Developers → Webhooks → add the printed `…/api/stripe/webhook` URL with events `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`. Save its signing secret as `STRIPE_WEBHOOK_SECRET` and re-run the workflow.
+5. **Supabase Auth** — Dashboard → Authentication → URL Configuration: set *Site URL* to your shop URL and add it to *Redirect URLs* (needed for confirmation and password-reset emails). Recommended: enable leaked-password protection, and set up custom SMTP before launch (the built-in mailer is heavily rate-limited).
+6. **Custom domain** (optional) — request a certificate in ACM `us-east-1`, set `DOMAIN_NAME`/`ACM_CERTIFICATE_ARN`, redeploy, then point DNS at the `CloudFrontDomain` output.
 
+Expected cost at small-shop traffic: a few dollars a month or less on AWS (Lambda/API Gateway/CloudFront free tiers), plus Stripe's per-transaction fees.
 
-## Seller workspace
+## Before taking real orders
 
-Open `http://127.0.0.1:8000/#seller` when using the command above. The preview started during development is at `http://127.0.0.1:8010/#seller`. A Seller workspace link also appears in the storefront footer on localhost.
-
-1. Click a product to edit it, or **Add product** for a new listing.
-2. Edit the name, collection, CAD price, short description, badge and full description.
-3. Upload a JPG, PNG or WebP image (up to 8 MB / 25 megapixels), or supply an HTTP(S) image URL. Uploaded images are resized, stripped of metadata and saved as WebP under `backend/uploads/`.
-4. Add, remove or reorder care steps. These appear on that product’s storefront page.
-5. Select **Available**, **Sold out**, or **Hidden**, then save. New products start hidden. Hidden listings remain editable and can be restored by changing their status. Sold-out products remain visible but cannot be added to a bag.
-
-Saving updates the database immediately. Storefront tabs reload product data on focus and navigation. The editor warns before discarding unsaved changes and detects conflicting edits from another window.
-
-The seller workspace trusts access from this computer, rather than customer login. API access requires a loopback peer, localhost Host header, the dashboard's custom request header, and no forwarding headers. Keep the server bound to `127.0.0.1`, use `--no-proxy-headers`, and do not expose this local workspace through a reverse proxy or tunnel. Remote administration would need a separate authenticated seller role.
-
-Back up **both** `backend/aquatics.sqlite3` and `backend/uploads/` to retain your catalog and uploaded photos. Set `AJ_UPLOADS` to change the upload directory. Removing a photo from a listing does not delete its stored file. Images are uploaded before the product is saved, so abandoned uploads are retained as well.
-
-The API tests also cover product creation/editing, one-time seeding, optimistic edit conflicts, hidden listings, sold-out bag restrictions, local-access enforcement, and image validation/serving. Tests use a separate temporary database and upload directory.
+- Replace the product photos: they still point at another retailer's CDN (Aquascape Room). Upload your own photos in the seller workspace.
+- Review prices, descriptions, stock, and the FAQ/privacy copy in `frontend/src/articles.json` (live-arrival and returns wording in particular).
+- Switch Stripe from test to live keys only after a full test-mode purchase on the deployed site.
+- The empty legacy tables `aj_products`, `aj_bag_items`, `aj_bag_mutations` from the earlier Supabase version are unused and locked down; drop them whenever you like.

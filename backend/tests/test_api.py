@@ -1,115 +1,204 @@
+import hashlib
+import hmac
+import io
+import json
 import os
-import tempfile
+import time
 import unittest
 from pathlib import Path
-from fastapi.testclient import TestClient
+from types import SimpleNamespace
+from unittest import mock
 
-_temp=tempfile.TemporaryDirectory()
-os.environ['AJ_DATABASE']=str(Path(_temp.name)/'test.sqlite3')
-os.environ['AJ_UPLOADS']=str(Path(_temp.name)/'uploads')
-from backend.main import app
+for key in ('SUPABASE_URL', 'SUPABASE_SECRET_KEY'):
+    os.environ.pop(key, None)
+os.environ.update({'SELLER_EMAILS': 'seller@example.com', 'STRIPE_SECRET_KEY': 'sk_test_dummy',
+                   'STRIPE_WEBHOOK_SECRET': 'whsec_test', 'SITE_URL': 'https://shop.example',
+                   'SHIPPING_CENTS': '1500', 'FREE_SHIPPING_OVER_CENTS': '10000'})
 
-class StoreTests(unittest.TestCase):
-    def test_catalog_and_not_found(self):
-        with TestClient(app) as client:
-            self.assertEqual(len(client.get('/api/products').json()),10)
-            self.assertEqual(len(client.get('/api/products?category=shrimp').json()),3)
-            self.assertEqual(client.get('/api/products?q=fern').json()[0]['id'],'java-fern')
-            self.assertEqual(client.get('/api/products/missing').status_code,404)
+from fastapi.testclient import TestClient  # noqa: E402
 
-    def test_accounts_bags_and_isolation(self):
-        with TestClient(app) as a,TestClient(app) as b:
-            self.assertEqual(a.get('/api/bag').status_code,401)
-            creds={'email':'a@example.com','password':'strong-password-123'}
-            r=a.post('/api/auth/signup',json=creds)
-            self.assertEqual(r.status_code,201)
-            self.assertIn('HttpOnly',r.headers['set-cookie'])
-            self.assertEqual(a.post('/api/bag/merge',json={'items':{'anubias':2}}).json(),{'anubias':2})
-            self.assertEqual(a.post('/api/bag/merge',json={'items':{'anubias':2}}).json(),{'anubias':2})
-            self.assertEqual(a.post('/api/bag/change',json={'product_id':'anubias','delta':1}).json(),{'anubias':3})
-            self.assertEqual(b.post('/api/auth/signup',json={'email':'b@example.com','password':'different-password'}).status_code,201)
-            self.assertEqual(b.get('/api/bag').json(),{})
-            self.assertEqual(a.post('/api/bag/change',json={'product_id':'missing','delta':1}).status_code,404)
-            self.assertEqual(a.post('/api/bag/merge',json={'items':{'anubias':100}}).status_code,422)
-            self.assertEqual(a.post('/api/bag/change',json={'product_id':'anubias','delta':1},headers={'origin':'https://evil.example'}).status_code,403)
-            self.assertEqual(a.post('/api/auth/logout',json={}).status_code,200)
-            self.assertEqual(a.get('/api/bag').status_code,401)
-            self.assertEqual(a.post('/api/auth/login',json={**creds,'password':'wrong-password'}).status_code,401)
-            self.assertEqual(a.post('/api/auth/login',json=creds).status_code,200)
-            self.assertEqual(a.get('/api/bag').json(),{'anubias':3})
-            self.assertEqual(a.post('/api/bag/change',json={'product_id':'anubias','delta':0,'remove':True}).json(),{})
+from backend.main import ROOT, app  # noqa: E402
+from backend.store import MemoryStore  # noqa: E402
 
 
+class FakeAuth:
+    """Tokens look like 'uid|email|confirmed'."""
 
-class SellerTests(unittest.TestCase):
+    def get_user(self, token):
+        try:
+            uid, email, confirmed = token.split('|')
+        except ValueError:
+            return None
+        return {'id': uid, 'email': email, 'email_confirmed': confirmed == '1'}
+
+
+def headers(uid, email, confirmed=True):
+    return {'Authorization': f'Bearer {uid}|{email}|{int(confirmed)}'}
+
+
+ALICE = headers('11111111-1111-1111-1111-111111111111', 'a@example.com')
+BOB = headers('22222222-2222-2222-2222-222222222222', 'b@example.com')
+SELLER = headers('33333333-3333-3333-3333-333333333333', 'seller@example.com')
+
+
+def sign(payload: bytes, secret='whsec_test'):
+    t = int(time.time())
+    sig = hmac.new(secret.encode(), f'{t}.'.encode() + payload, hashlib.sha256).hexdigest()
+    return f't={t},v1={sig}'
+
+
+class Base(unittest.TestCase):
     def setUp(self):
-        from backend.main import database
-        with database() as db:
-            self.snapshot=[tuple(r) for r in db.execute('SELECT * FROM products')]
-        self.client=TestClient(app,base_url='http://127.0.0.1',client=('127.0.0.1',50001),headers={'X-AJ-Seller':'local'})
+        app.state.store = MemoryStore(ROOT / 'products.json')
+        app.state.auth = FakeAuth()
+        self.client = TestClient(app)
 
     def tearDown(self):
-        from backend.main import database
-        with database() as db:
-            db.execute('DELETE FROM products')
-            db.executemany('INSERT INTO products VALUES (?,?,?)',self.snapshot)
         self.client.close()
 
-    def test_create_edit_visibility_and_persistence(self):
-        c=self.client
-        data={'name':'Test aquatic plant','price':9.99,'category':'plants','description':'A detailed description.','care_steps':['Attach to wood.','Provide low light.'],'status':'hidden'}
-        r=c.post('/api/seller/products',json=data)
-        self.assertEqual(r.status_code,201,r.text)
-        p=r.json();pid=p['id']
-        self.assertEqual(c.get('/api/products/'+pid).status_code,404)
-        self.assertTrue(any(x['id']==pid for x in c.get('/api/seller/products').json()))
-        p['status']='available'
-        r=c.put('/api/seller/products/'+pid,json=p)
-        self.assertEqual(r.status_code,200,r.text)
-        saved=r.json()
-        self.assertEqual(c.get('/api/products/'+pid).json()['care_steps'],data['care_steps'])
-        self.assertEqual(c.put('/api/seller/products/'+pid,json=p).status_code,409)
-        # A new app/catalog installation must retain edits rather than reseed.
-        from backend.catalog import install_catalog
-        from backend.main import database,ROOT
-        from fastapi import FastAPI
-        get_all,get_one=install_catalog(FastAPI(),database,ROOT)
-        self.assertEqual(get_one(pid)['description'],data['description'])
-        self.assertEqual(get_one(pid)['revision'],saved['revision'])
-        for invalid in ({**saved,'name':'  '},{**saved,'price':-1},{**saved,'image':'javascript:alert(1)'},{**saved,'care_steps':['']}):
-            self.assertEqual(c.put('/api/seller/products/'+pid,json=invalid).status_code,422)
+
+class StoreTests(Base):
+    def test_catalog_config_and_not_found(self):
+        c = self.client
+        self.assertEqual(len(c.get('/api/products').json()), 10)
+        self.assertEqual(len(c.get('/api/products?category=shrimp').json()), 3)
+        self.assertEqual(c.get('/api/products?q=fern').json()[0]['id'], 'java-fern')
+        self.assertEqual(c.get('/api/products/missing').status_code, 404)
+        self.assertTrue(c.get('/api/config').json()['checkout_enabled'])
+
+    def test_bags_require_auth_and_are_isolated(self):
+        c = self.client
+        self.assertEqual(c.get('/api/bag').status_code, 401)
+        self.assertEqual(c.get('/api/bag', headers={'Authorization': 'Bearer junk'}).status_code, 401)
+        self.assertEqual(c.post('/api/bag/merge', json={'items': {'anubias': 2}}, headers=ALICE).json(), {'anubias': 2})
+        self.assertEqual(c.post('/api/bag/merge', json={'items': {'anubias': 1}}, headers=ALICE).json(), {'anubias': 2})
+        self.assertEqual(c.post('/api/bag/change', json={'product_id': 'anubias', 'delta': 1}, headers=ALICE).json(), {'anubias': 3})
+        self.assertEqual(c.get('/api/bag', headers=BOB).json(), {})
+        self.assertEqual(c.post('/api/bag/change', json={'product_id': 'missing', 'delta': 1}, headers=ALICE).status_code, 404)
+        self.assertEqual(c.post('/api/bag/merge', json={'items': {'anubias': 100}}, headers=ALICE).status_code, 422)
+        self.assertEqual(c.post('/api/bag/change', json={'product_id': 'anubias', 'delta': 0, 'remove': True}, headers=ALICE).json(), {})
+
+
+class SellerTests(Base):
+    def test_seller_access_requires_listed_confirmed_email(self):
+        c = self.client
+        self.assertEqual(c.get('/api/seller/products').status_code, 401)
+        self.assertEqual(c.get('/api/seller/products', headers=ALICE).status_code, 403)
+        unconfirmed = headers('33333333-3333-3333-3333-333333333333', 'seller@example.com', confirmed=False)
+        self.assertEqual(c.get('/api/seller/products', headers=unconfirmed).status_code, 403)
+        self.assertEqual(c.get('/api/seller/products', headers=SELLER).status_code, 200)
+        self.assertTrue(c.get('/api/me', headers=SELLER).json()['is_seller'])
+
+    def test_create_edit_visibility_and_conflicts(self):
+        c = self.client
+        data = {'name': 'Test aquatic plant', 'price': 9.99, 'category': 'plants', 'description': 'Detailed.',
+                'care_steps': ['Attach to wood.', 'Provide low light.'], 'status': 'hidden'}
+        r = c.post('/api/seller/products', json=data, headers=SELLER)
+        self.assertEqual(r.status_code, 201, r.text)
+        p = r.json()
+        self.assertEqual(c.get('/api/products/' + p['id']).status_code, 404)
+        p['status'] = 'available'
+        r = c.put('/api/seller/products/' + p['id'], json=p, headers=SELLER)
+        self.assertEqual(r.status_code, 200, r.text)
+        saved = r.json()
+        self.assertEqual(c.get('/api/products/' + p['id']).json()['care_steps'], data['care_steps'])
+        self.assertEqual(c.put('/api/seller/products/' + p['id'], json=p, headers=SELLER).status_code, 409)
+        for invalid in ({**saved, 'name': '  '}, {**saved, 'price': -1}, {**saved, 'image': 'javascript:alert(1)'},
+                        {**saved, 'care_steps': ['']}, {**saved, 'stock': -1}):
+            self.assertEqual(c.put('/api/seller/products/' + p['id'], json=invalid, headers=SELLER).status_code, 422)
 
     def test_sold_out_bag_rules(self):
-        c=self.client
-        c.post('/api/auth/signup',json={'email':'seller-test@example.com','password':'test-password-long'})
-        p=c.get('/api/products/anubias').json()
-        p['status']='sold_out'
-        self.assertEqual(c.put('/api/seller/products/anubias',json=p).status_code,200)
-        self.assertEqual(c.get('/api/products/anubias').json()['status'],'sold_out')
-        self.assertEqual(c.post('/api/bag/change',json={'product_id':'anubias','delta':1}).status_code,409)
-        self.assertEqual(c.post('/api/bag/merge',json={'items':{'anubias':1}}).status_code,422)
-        self.assertEqual(c.post('/api/bag/change',json={'product_id':'anubias','delta':0,'remove':True}).status_code,200)
+        c = self.client
+        p = c.get('/api/products/anubias').json()
+        p['status'] = 'sold_out'
+        self.assertEqual(c.put('/api/seller/products/anubias', json=p, headers=SELLER).status_code, 200)
+        self.assertEqual(c.post('/api/bag/change', json={'product_id': 'anubias', 'delta': 1}, headers=ALICE).status_code, 409)
+        self.assertEqual(c.post('/api/bag/merge', json={'items': {'anubias': 1}}, headers=ALICE).status_code, 422)
 
-    def test_local_access_restrictions(self):
-        self.assertEqual(self.client.get('/api/seller/products').status_code,200)
-        with TestClient(app,base_url='http://127.0.0.1',client=('192.168.1.2',5000),headers={'X-AJ-Seller':'local'}) as remote:
-            self.assertEqual(remote.get('/api/seller/products').status_code,403)
-        with TestClient(app,base_url='http://localhost',client=('127.0.0.1',5000)) as no_header:
-            self.assertEqual(no_header.get('/api/seller/products').status_code,403)
-        for headers in ({'host':'evil.example'},{'x-forwarded-for':'127.0.0.1'},{'sec-fetch-site':'cross-site'}):
-            self.assertEqual(self.client.get('/api/seller/products',headers=headers).status_code,403)
-        self.assertEqual(self.client.post('/api/seller/products',headers={'origin':'https://evil.example'},json={'name':'x','price':1}).status_code,403)
-
-    def test_upload_validation_and_serving(self):
-        import io
+    def test_image_upload_validation(self):
         from PIL import Image
-        content=io.BytesIO();Image.new('RGB',(16,16),'green').save(content,format='PNG')
-        r=self.client.post('/api/seller/images',content=content.getvalue(),headers={'content-type':'application/octet-stream'})
-        self.assertEqual(r.status_code,201,r.text)
-        image=self.client.get(r.json()['url'])
-        self.assertEqual(image.status_code,200)
-        self.assertEqual(image.headers['content-type'],'image/webp')
-        self.assertEqual(self.client.post('/api/seller/images',content=b'<svg onload="alert(1)"></svg>').status_code,422)
-        self.assertEqual(self.client.post('/api/seller/images',content=b'x'*(8*1024*1024+1)).status_code,413)
+        content = io.BytesIO()
+        Image.new('RGB', (16, 16), 'green').save(content, format='PNG')
+        r = self.client.post('/api/seller/images', content=content.getvalue(), headers=SELLER)
+        self.assertEqual(r.status_code, 201, r.text)
+        filename = r.json()['url'].rsplit('/', 1)[1]
+        self.assertTrue(app.state.store.images[filename].startswith(b'RIFF'))
+        self.assertEqual(self.client.post('/api/seller/images', content=b'<svg onload="alert(1)"></svg>', headers=SELLER).status_code, 422)
+        self.assertEqual(self.client.post('/api/seller/images', content=b'x' * (5 * 1024 * 1024 + 1), headers=SELLER).status_code, 413)
+        self.assertEqual(self.client.post('/api/seller/images', content=content.getvalue(), headers=ALICE).status_code, 403)
 
-if __name__=='__main__':unittest.main()
+
+class CheckoutTests(Base):
+    def start(self, items, auth=None):
+        session = SimpleNamespace(id='cs_test_123', url='https://checkout.stripe.com/c/pay/cs_test_123')
+        with mock.patch('stripe.checkout.Session.create', return_value=session) as create:
+            r = self.client.post('/api/checkout', json={'items': items}, headers=auth or {})
+        return r, create
+
+    def webhook(self, event):
+        payload = json.dumps(event).encode()
+        return self.client.post('/api/stripe/webhook', content=payload, headers={'stripe-signature': sign(payload)})
+
+    def test_checkout_uses_server_prices_and_shipping(self):
+        r, create = self.start({'anubias': 2, 'red-cherry': 3}, ALICE)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()['url'], 'https://checkout.stripe.com/c/pay/cs_test_123')
+        params = create.call_args.kwargs
+        self.assertEqual([l['price_data']['unit_amount'] for l in params['line_items']], [2400, 500])
+        self.assertEqual(params['shipping_options'][0]['shipping_rate_data']['fixed_amount']['amount'], 1500)
+        self.assertEqual(params['customer_email'], 'a@example.com')
+        self.assertTrue(params['success_url'].startswith('https://shop.example/'))
+        order = next(iter(app.state.store.orders.values()))
+        self.assertEqual((order['subtotal_cents'], order['stripe_session_id']), (6300, 'cs_test_123'))
+        # Free shipping over the threshold
+        _, create = self.start({'buce-trio': 4})
+        self.assertEqual(create.call_args.kwargs['shipping_options'][0]['shipping_rate_data']['fixed_amount']['amount'], 0)
+
+    def test_checkout_rejects_unavailable_or_over_stock(self):
+        store = app.state.store
+        store.products['anubias']['status'] = 'sold_out'
+        self.assertEqual(self.start({'anubias': 1})[0].status_code, 409)
+        store.products['crypt']['stock'] = 2
+        self.assertEqual(self.start({'crypt': 3})[0].status_code, 409)
+        self.assertEqual(self.start({'missing': 1})[0].status_code, 409)
+        self.assertEqual(self.start({'crypt': 0})[0].status_code, 422)
+        self.assertEqual(self.client.post('/api/checkout', json={'items': {}}).status_code, 422)
+
+    def test_webhook_marks_paid_once_decrements_stock_and_clears_bag(self):
+        store = app.state.store
+        store.products['crypt']['stock'] = 2
+        self.client.post('/api/bag/merge', json={'items': {'crypt': 2, 'tweezers': 1}}, headers=ALICE)
+        self.assertEqual(self.start({'crypt': 2}, ALICE)[0].status_code, 200)
+        event = {'type': 'checkout.session.completed', 'data': {'object': {
+            'id': 'cs_test_123', 'payment_status': 'paid', 'payment_intent': 'pi_1', 'amount_total': 4970,
+            'total_details': {'amount_tax': 0, 'amount_shipping': 1500},
+            'customer_details': {'email': 'a@example.com'},
+            'collected_information': {'shipping_details': {'name': 'A', 'address': {'city': 'Toronto', 'country': 'CA'}}}}}}
+        self.assertEqual(self.webhook(event).status_code, 200)
+        self.assertEqual(self.webhook(event).status_code, 200)  # Stripe retries are idempotent
+        self.assertEqual(store.products['crypt']['stock'], 0)
+        self.assertEqual(store.products['crypt']['status'], 'sold_out')
+        self.assertEqual(self.client.get('/api/bag', headers=ALICE).json(), {'tweezers': 1})
+        order = self.client.get('/api/orders/session/cs_test_123').json()
+        self.assertEqual((order['status'], order['total_cents']), ('paid', 4970))
+        self.assertNotIn('shipping_address', order)
+        mine = self.client.get('/api/orders', headers=ALICE).json()
+        self.assertEqual(len(mine), 1)
+        self.assertEqual(self.client.get('/api/orders', headers=BOB).json(), [])
+        # Seller sees and fulfils it
+        orders = self.client.get('/api/seller/orders', headers=SELLER).json()
+        self.assertEqual(orders[0]['shipping_address']['city'], 'Toronto')
+        r = self.client.post(f"/api/seller/orders/{orders[0]['id']}/status", json={'status': 'fulfilled'}, headers=SELLER)
+        self.assertEqual(r.json()['status'], 'fulfilled')
+
+    def test_webhook_rejects_bad_signature_and_handles_expiry(self):
+        payload = json.dumps({'type': 'checkout.session.expired', 'data': {'object': {'id': 'cs_test_123'}}}).encode()
+        r = self.client.post('/api/stripe/webhook', content=payload, headers={'stripe-signature': sign(payload, 'whsec_wrong')})
+        self.assertEqual(r.status_code, 400)
+        self.start({'crypt': 1})
+        self.assertEqual(self.webhook(json.loads(payload)).status_code, 200)
+        self.assertEqual(self.client.get('/api/orders/session/cs_test_123').json()['status'], 'expired')
+
+
+if __name__ == '__main__':
+    unittest.main()

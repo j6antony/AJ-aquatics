@@ -1,18 +1,19 @@
-"""Persistent catalog and loopback-only seller tools."""
+"""Product validation and the seller workspace API (Supabase-authenticated sellers only)."""
 import io
-import ipaddress
-import json
-import os
+import re
 import secrets
 import warnings
-from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.staticfiles import StaticFiles
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field, field_validator
+
+from backend.auth import seller_user
+
+MAX_IMAGE_BYTES = 5 * 1024 * 1024  # stays under the AWS Lambda request payload limit
+
 
 class ProductInput(BaseModel):
     name: str = Field(min_length=1, max_length=160)
@@ -24,6 +25,7 @@ class ProductInput(BaseModel):
     description: str = Field(default='', max_length=12000)
     care_steps: list[str] = Field(default_factory=list, max_length=30)
     status: Literal['available', 'sold_out', 'hidden'] = 'available'
+    stock: int | None = Field(default=None, ge=0, le=100000)
     revision: int = Field(default=0, ge=0)
 
     @field_validator('name')
@@ -33,15 +35,20 @@ class ProductInput(BaseModel):
             raise ValueError('Enter a product name')
         return value.strip()
 
+    @field_validator('price')
+    @classmethod
+    def whole_cents(cls, value):
+        return round(value, 2)
+
     @field_validator('image')
     @classmethod
     def safe_image(cls, value):
         value = value.strip()
         parsed = urlsplit(value)
-        if value and not (parsed.scheme in ('http', 'https') and parsed.hostname and not parsed.username):
-            import re
-            if not re.fullmatch(r'/uploads/[a-f0-9]{32}\.webp', value):
-                raise ValueError('Use an http(s) image URL or upload a photo')
+        if value and not (parsed.scheme == 'https' or (parsed.scheme == 'http' and parsed.hostname in ('localhost', '127.0.0.1'))):
+            raise ValueError('Use an https image URL or upload a photo')
+        if value and (not parsed.hostname or parsed.username):
+            raise ValueError('Use an https image URL or upload a photo')
         return value
 
     @field_validator('care_steps')
@@ -52,94 +59,79 @@ class ProductInput(BaseModel):
         return [step.strip() for step in value]
 
 
-def local_seller(request: Request):
-    """Never grant seller access based on a customer account or forwarded IP."""
+def process_image(content: bytes) -> bytes:
+    """Validate an upload and re-encode it as a metadata-free WebP (max 2000px)."""
     try:
-        local = ipaddress.ip_address(request.client.host).is_loopback
-    except (ValueError, AttributeError):
-        local = False
-    host = urlsplit('http://' + request.headers.get('host', '')).hostname
-    if (not local or host not in ('127.0.0.1', 'localhost', '::1')
-        or request.headers.get('x-aj-seller') != 'local'
-        or request.headers.get('sec-fetch-site') == 'cross-site'
-        or any(h in request.headers for h in ('forwarded', 'x-forwarded-for', 'x-forwarded-host'))):
-        raise HTTPException(403, 'Seller tools are available only on this computer through localhost.')
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', Image.DecompressionBombWarning)
+            with Image.open(io.BytesIO(content)) as picture:
+                if picture.format not in ('JPEG', 'PNG', 'WEBP') or picture.width * picture.height > 25_000_000:
+                    raise ValueError()
+                picture = ImageOps.exif_transpose(picture)
+                picture.thumbnail((2000, 2000))
+                picture = picture.convert('RGBA' if 'A' in picture.getbands() else 'RGB')
+                out = io.BytesIO()
+                picture.save(out, 'WEBP', quality=88)
+                return out.getvalue()
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError, Image.DecompressionBombWarning):
+        raise HTTPException(422, 'Choose a valid JPG, PNG or WebP image under 25 megapixels')
 
 
-def install_catalog(app, database, root):
-    uploads = Path(os.environ.get('AJ_UPLOADS', str(root / 'uploads')))
-    uploads.mkdir(parents=True, exist_ok=True)
-    with database() as db:
-        db.execute('CREATE TABLE IF NOT EXISTS products (id TEXT PRIMARY KEY, data TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1)')
-        db.execute('CREATE TABLE IF NOT EXISTS catalog_migrations (name TEXT PRIMARY KEY)')
-        if not db.execute("SELECT 1 FROM catalog_migrations WHERE name='seed-v1'").fetchone():
-            for original in json.loads((root/'products.json').read_text()):
-                p = ProductInput(**original).model_dump()
-                category = p['category']
-                p['description'] = ('A living accent for your underwater landscape. Build texture, add depth, and make a small world feel a little wilder.' if category == 'plants' else 'Small in size, full of character. Bring movement and detail to an established freshwater aquarium.' if category == 'shrimp' else 'Make every detail count. A purposeful addition to your aquascaping toolkit, from the first planting to the finishing trim.')
-                db.execute('INSERT OR IGNORE INTO products VALUES (?,?,1)', (original['id'], json.dumps(p)))
-            db.execute("INSERT INTO catalog_migrations VALUES ('seed-v1')")
+class OrderStatus(BaseModel):
+    status: Literal['paid', 'fulfilled', 'cancelled']
 
-    def decode(row):
-        return {**json.loads(row['data']), 'id': row['id'], 'revision': row['revision']}
 
-    def get_products(include_hidden=False):
-        with database() as db:
-            result = [decode(row) for row in db.execute('SELECT * FROM products ORDER BY rowid')]
-        return result if include_hidden else [p for p in result if p['status'] != 'hidden']
+router = APIRouter(prefix='/api/seller', dependencies=[Depends(seller_user)])
 
-    def get_product(product_id, include_hidden=False):
-        with database() as db:
-            row = db.execute('SELECT * FROM products WHERE id=?', (product_id,)).fetchone()
-        if not row or (not include_hidden and json.loads(row['data'])['status'] == 'hidden'):
-            raise HTTPException(404, 'Product not found')
-        return decode(row)
 
-    router = APIRouter(prefix='/api/seller', dependencies=[Depends(local_seller)])
+def store(request: Request):
+    return request.app.state.store
 
-    @router.get('/products')
-    def list_all():
-        return get_products(True)
 
-    @router.post('/products', status_code=201)
-    def create_product(data: ProductInput):
-        product_id = secrets.token_hex(8)
-        with database() as db:
-            db.execute('INSERT INTO products VALUES (?,?,1)', (product_id, data.model_dump_json()))
-        return get_product(product_id, True)
+@router.get('/products')
+def list_all(request: Request):
+    return store(request).list_products(include_hidden=True)
 
-    @router.put('/products/{product_id}')
-    def update_product(product_id: str, data: ProductInput):
-        get_product(product_id, True)
-        with database() as db:
-            changed = db.execute('UPDATE products SET data=?, revision=revision+1 WHERE id=? AND revision=?', (data.model_dump_json(), product_id, data.revision)).rowcount
-            if not changed:
-                raise HTTPException(409, 'This product changed in another window. Reload the saved version before editing again.')
-        return get_product(product_id, True)
 
-    @router.post('/images', status_code=201)
-    async def upload_image(request: Request):
-        content = bytearray()
-        async for chunk in request.stream():
-            content.extend(chunk)
-            if len(content) > 8 * 1024 * 1024:
-                raise HTTPException(413, 'Choose an image smaller than 8 MB')
-        try:
-            with warnings.catch_warnings():
-                warnings.simplefilter('error', Image.DecompressionBombWarning)
-                with Image.open(io.BytesIO(content)) as picture:
-                    if picture.format not in ('JPEG', 'PNG', 'WEBP') or picture.width * picture.height > 25000000:
-                        raise ValueError()
-                    from PIL import ImageOps
-                    picture = ImageOps.exif_transpose(picture)
-                    picture.thumbnail((2000, 2000))
-                    picture = picture.convert('RGBA' if 'A' in picture.getbands() else 'RGB')
-                    filename = secrets.token_hex(16) + '.webp'
-                    picture.save(uploads / filename, 'WEBP', quality=88)
-        except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError, Image.DecompressionBombWarning):
-            raise HTTPException(422, 'Choose a valid JPG, PNG or WebP image under 25 megapixels')
-        return {'url': '/uploads/' + filename}
+@router.post('/products', status_code=201)
+def create_product(data: ProductInput, request: Request):
+    return store(request).create_product(data.model_dump())
 
-    app.include_router(router)
-    app.mount('/uploads', StaticFiles(directory=uploads), name='uploads')
-    return get_products, get_product
+
+@router.put('/products/{product_id}')
+def update_product(product_id: str, data: ProductInput, request: Request):
+    s = store(request)
+    if not s.get_product(product_id):
+        raise HTTPException(404, 'Product not found')
+    updated = s.update_product(product_id, data.model_dump(), data.revision)
+    if not updated:
+        raise HTTPException(409, 'This product changed in another window. Reload the saved version before editing again.')
+    return updated
+
+
+@router.post('/images', status_code=201)
+async def upload_image(request: Request):
+    content = bytearray()
+    async for chunk in request.stream():
+        content.extend(chunk)
+        if len(content) > MAX_IMAGE_BYTES:
+            raise HTTPException(413, 'Choose an image smaller than 5 MB')
+    webp = process_image(bytes(content))
+    return {'url': store(request).upload_image(webp, secrets.token_hex(16) + '.webp')}
+
+
+@router.get('/orders')
+def list_orders(request: Request):
+    return store(request).list_orders(limit=200)
+
+
+@router.post('/orders/{order_id}/status')
+def set_order_status(order_id: str, data: OrderStatus, request: Request):
+    if not re.fullmatch(r'[0-9a-f-]{36}', order_id):
+        raise HTTPException(404, 'Order not found')
+    from backend.store import now_iso
+    changes = {'status': data.status, 'fulfilled_at': now_iso() if data.status == 'fulfilled' else None}
+    order = store(request).update_order(order_id, changes)
+    if not order:
+        raise HTTPException(404, 'Order not found')
+    return order
