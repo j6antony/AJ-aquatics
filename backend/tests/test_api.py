@@ -124,7 +124,7 @@ class SellerTests(Base):
         filename = r.json()['url'].rsplit('/', 1)[1]
         self.assertTrue(app.state.store.images[filename].startswith(b'RIFF'))
         self.assertEqual(self.client.post('/api/seller/images', content=b'<svg onload="alert(1)"></svg>', headers=SELLER).status_code, 422)
-        self.assertEqual(self.client.post('/api/seller/images', content=b'x' * (5 * 1024 * 1024 + 1), headers=SELLER).status_code, 413)
+        self.assertEqual(self.client.post('/api/seller/images', content=b'x' * (4 * 1024 * 1024 + 1), headers=SELLER).status_code, 413)
         self.assertEqual(self.client.post('/api/seller/images', content=content.getvalue(), headers=ALICE).status_code, 403)
 
 

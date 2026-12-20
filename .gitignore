@@ -9,3 +9,4 @@ backend/uploads/
 .env
 build/
 .aws-sam/
+.vercel/

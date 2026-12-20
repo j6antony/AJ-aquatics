@@ -32,7 +32,8 @@ jobs:
 
   deploy:
     needs: test
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    # Opt-in: set the repository variable DEPLOY_TO_AWS=true once the AWS setup below is done.
+    if: vars.DEPLOY_TO_AWS == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: production
     permissions:

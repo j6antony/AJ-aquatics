@@ -8,7 +8,8 @@ An online shop for aquatic plants, shrimp and aquascaping tools (Canada, CAD).
 | **FastAPI** `backend/` | Catalog, saved bags, Stripe Checkout + webhook, seller API, image processing |
 | **Supabase** (project *AJ Aquatics*, `ca-central-1`) | Postgres (products, bags, orders), Auth (sign-up, email confirmation, password reset), Storage (product photos) |
 | **Stripe Checkout** | Card payments, Canadian shipping address, receipts, optional automatic tax |
-| **AWS** `infra/` | S3 + CloudFront for the site; Lambda (arm64, Python 3.13) + API Gateway for `/api/*`. Deployed by GitHub Actions |
+| **Vercel** (current host) | Static React build + FastAPI as a Python serverless function (`api/index.py`, `vercel.json`) |
+| **AWS** `infra/` (optional) | S3 + CloudFront for the site; Lambda (arm64, Python 3.13) + API Gateway for `/api/*`. Deployed by GitHub Actions |
 
 ```
 Browser ──► CloudFront ──┬─► S3 (React build)
@@ -46,7 +47,31 @@ npm run build --prefix frontend
 
 Covers catalog, auth-guarded bags and isolation, seller authorization, product editing and conflicts, image validation, server-side checkout pricing, shipping rules, stock limits, webhook signature checking, idempotent payment completion, stock decrement, bag clearing, order history and fulfilment.
 
-## Deploying to AWS (one-time setup)
+## Deploying to Vercel (current host)
+
+1. Go to [vercel.com/new](https://vercel.com/new), import the `j6antony/AJ-aquatics` GitHub repo and keep the defaults (`vercel.json` sets the build, output and `/api` routing). Leave *Root Directory* as the repo root.
+2. Under *Environment Variables* add:
+
+   | Name | Value |
+   |---|---|
+   | `SUPABASE_URL` | `https://tdwkzzvlranhjnnuadkx.supabase.co` |
+   | `SUPABASE_PUBLISHABLE_KEY` | `sb_publishable_A1Tp4gDFQ6T9s1dfIJpYmA_fqdI1duS` |
+   | `SUPABASE_SECRET_KEY` | Supabase → Project Settings → API Keys → **Secret** key (mark *Sensitive*) |
+   | `STRIPE_SECRET_KEY` | Stripe → Developers → API keys (`sk_test_…` until launch) |
+   | `STRIPE_WEBHOOK_SECRET` | From step 4 (add after the first deploy) |
+   | `SELLER_EMAILS` | Your email(s), comma-separated |
+   | `SITE_URL` | Your Vercel URL, e.g. `https://aj-aquatics.vercel.app` (optional; defaults to the browser's origin) |
+
+3. Deploy. Each push to `main` redeploys production; every other branch/PR gets a preview URL.
+4. **Stripe webhook** → `https://<your-domain>/api/stripe/webhook` with events `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`. Put its signing secret in `STRIPE_WEBHOOK_SECRET` and redeploy.
+5. **Supabase Auth** → Authentication → URL Configuration: set *Site URL* to your Vercel/custom domain and add it to *Redirect URLs*.
+6. Custom domain: Vercel → Project → Settings → Domains.
+
+Uploads are limited to 4 MB per photo (Vercel's request limit is 4.5 MB). Vercel's Hobby plan is for non-commercial use — use Pro for a shop taking payments.
+
+## Deploying to AWS (optional alternative)
+
+The AWS job in `.github/workflows/deploy.yml` is off until you set the repository variable `DEPLOY_TO_AWS=true`. Tests still run on every push and PR.
 
 1. **Deploy role** — in the AWS console (region `ca-central-1`) → CloudFormation → *Create stack* → upload `infra/github-deploy-role.yaml`. (Set `CreateOidcProvider=false` if your account already has the GitHub OIDC provider.) Copy the `DeployRoleArn` output.
 2. **GitHub → Settings → Environments → `production`** — add:

@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from backend.auth import seller_user
 
-MAX_IMAGE_BYTES = 5 * 1024 * 1024  # stays under the AWS Lambda request payload limit
+MAX_IMAGE_BYTES = 4 * 1024 * 1024  # under Vercel (4.5 MB) and AWS Lambda (6 MB) request limits
 
 
 class ProductInput(BaseModel):
@@ -115,7 +115,7 @@ async def upload_image(request: Request):
     async for chunk in request.stream():
         content.extend(chunk)
         if len(content) > MAX_IMAGE_BYTES:
-            raise HTTPException(413, 'Choose an image smaller than 5 MB')
+            raise HTTPException(413, 'Choose an image smaller than 4 MB')
     webp = process_image(bytes(content))
     return {'url': store(request).upload_image(webp, secrets.token_hex(16) + '.webp')}
 
