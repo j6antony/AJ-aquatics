@@ -6,7 +6,7 @@ import warnings
 from typing import Literal
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field, field_validator
 
@@ -119,6 +119,12 @@ async def upload_image(request: Request, _=Depends(RateLimit('upload', 60, 600))
             raise HTTPException(413, 'Choose an image smaller than 4 MB')
     webp = process_image(bytes(content))
     return {'url': store(request).upload_image(webp, secrets.token_hex(16) + '.webp')}
+
+
+@router.get('/stats')
+def stats(request: Request, days: int = Query(30, ge=7, le=366)):
+    from backend.stats import sales_stats
+    return sales_stats(store(request), days)
 
 
 @router.get('/orders')

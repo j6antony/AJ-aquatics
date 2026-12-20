@@ -225,13 +225,43 @@ function App() {
   const filtered = products.filter(p => (!id || p.category === id)).sort((a, b) => sort === 'low' ? a.price - b.price : sort === 'high' ? b.price - a.price : sort === 'name' ? a.name.localeCompare(b.name) : 0);
   const selected = products.find(p => p.id === id);
 
-  if (page === 'seller' && user?.is_seller) return <Seller/>;
+  const isAdmin = page === 'seller' || page === 'admin';
+  if (isAdmin && user?.is_seller) return <Seller/>;
 
-  const sellerGate = <article className="article">
-    <p className="eyebrow">AJ AQUATICS / SELLER WORKSPACE</p>
-    {!ready ? <h1>Loading…</h1> : !user ? <><h1>Sign in to manage the shop.</h1><p>The seller workspace is available to approved seller accounts.</p><button className="button dark" onClick={() => open('account')}>SIGN IN ↗</button></>
-      : <><h1>No seller access.</h1><p>{user.email} isn’t an approved seller account. Ask the shop owner to add your email to the seller list, then confirm your email address.</p></>}
-  </article>;
+  const adminLogin = e => {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    return guarded(async () => {
+      setMessage('');
+      try {
+        if (!auth()) throw Error('Sign-in is not configured yet.');
+        const {error} = await auth().signInWithPassword({email: String(form.get('email')).trim(), password: String(form.get('password'))});
+        if (error) throw error;
+        await signedIn();
+      } catch (err) { setMessage(err.message || 'Incorrect email or password'); }
+    });
+  };
+  const sellerGate = <section className="admin-gate">
+    <div className="admin-card">
+      <a className="wordmark" href="#home">aj aquatics<span>®</span></a>
+      <p className="eyebrow">ADMIN</p>
+      {!ready ? <h1>Loading…</h1> : !user ? <>
+        <h1>Sign in to manage the shop.</h1>
+        <p className="note">Products, prices, orders and the sales dashboard live here. Only approved admin accounts can enter.</p>
+        <form onSubmit={adminLogin}>
+          <label htmlFor="admin-email">Email address</label><input id="admin-email" name="email" type="email" autoComplete="username" required maxLength={254}/>
+          <label htmlFor="admin-password">Password</label><input id="admin-password" name="password" type="password" autoComplete="current-password" required maxLength={128}/>
+          <button className="button dark" disabled={busy}>{busy ? 'SIGNING IN…' : 'SIGN IN ↗'}</button>
+        </form>
+        <button className="account-text-button" onClick={() => { setMode('reset'); open('account'); }}>FORGOT YOUR PASSWORD?</button>
+        <p role="status" className="note error">{message}</p>
+      </> : <>
+        <h1>No admin access.</h1>
+        <p className="note">{user.email} isn’t an approved admin account. Ask the shop owner to add your email to <code>SELLER_EMAILS</code>, and make sure you’ve confirmed your email address.</p>
+        <button className="account-text-button" onClick={logout}>SIGN OUT</button>
+      </>}
+    </div>
+  </section>;
 
   const shop = <>
     <section className="shop-head"><p className="eyebrow">THE LIVING COLLECTION</p><h1>{labels[id] || 'Find your little wild.'}</h1><p>Thoughtful additions for a world that’s entirely yours. All prices in CAD.</p>
@@ -270,7 +300,7 @@ function App() {
 
   const content = loading ? <article className="article" role="status">Loading your little world…</article>
     : error ? <article className="article" role="alert"><h1>We’ll be right back.</h1><p>{error}</p><button className="button dark" onClick={() => location.reload()}>TRY AGAIN ↗</button></article>
-    : page === 'seller' ? sellerGate
+    : isAdmin ? sellerGate
     : page === 'order-confirmed' ? <OrderConfirmed onPaid={orderPaid}/>
     : page === 'checkout-cancelled' ? <article className="article"><p className="eyebrow">AJ AQUATICS / CHECKOUT</p><h1>No problem — your bag is still here.</h1><p>Checkout was cancelled and you haven’t been charged.</p><button className="button dark" onClick={() => open('cart')}>VIEW MY BAG ↗</button></article>
     : page === 'shop' ? shop
@@ -316,7 +346,7 @@ function App() {
       : user && mode !== 'recovery' ? <>
         <p className="note">Signed in as <strong>{user.email}</strong></p>
         <button className="button dark" onClick={() => open('cart')}>VIEW MY BAG ↗</button>
-        {user.is_seller && <a className="account-text-button" href="#seller" onClick={() => setDialog('')}>SELLER WORKSPACE ↗</a>}
+        {user.is_seller && <a className="account-text-button" href="#admin" onClick={() => setDialog('')}>ADMIN DASHBOARD ↗</a>}
         <h3 className="orders-title">Your orders</h3>
         {orders === null ? <p className="note">Loading your orders…</p> : orders.length ? orders.map(o => <OrderSummary key={o.id} order={o}/>) : <p className="note">No orders yet.</p>}
         <button className="account-text-button" disabled={busy} onClick={logout}>SIGN OUT</button>
@@ -349,7 +379,7 @@ function App() {
       <div className="footer-top">
         <div><a className="wordmark" href="#home">aj aquatics®</a><p>For the worlds we build underwater.</p></div>
         <div><h3>EXPLORE</h3><a href="#shop">Shop all</a>{Object.entries(labels).map(([k, v]) => <a key={k} href={'#shop/' + k}>{v}</a>)}</div>
-        <div><h3>GOOD TO KNOW</h3><a href="#about">Our story</a><a href="#guides">Care & field notes</a><a href="#faq">Shipping & FAQ</a>{user?.is_seller && <a href="#seller">Seller workspace ↗</a>}</div>
+        <div><h3>GOOD TO KNOW</h3><a href="#about">Our story</a><a href="#guides">Care & field notes</a><a href="#faq">Shipping & FAQ</a>{user?.is_seller && <a href="#admin">Admin ↗</a>}</div>
       </div>
       <div className="footer-bottom"><span>© {new Date().getFullYear()} AJ AQUATICS</span><span>CANADA / CAD $ · SECURE CHECKOUT BY STRIPE</span><a href="#privacy">PRIVACY</a></div>
     </footer>

@@ -140,6 +140,12 @@ class SupabaseStore:
         rows = self._call('GET', '/rest/v1/orders', params={'select': '*,order_items(*)', 'stripe_session_id': 'eq.' + session_id})
         return rows[0] if rows else None
 
+    def orders_since(self, iso_time):
+        """Every order (any status) created or paid since `iso_time`, with items, for reporting."""
+        return self._call('GET', '/rest/v1/orders', params={
+            'select': '*,order_items(*)', 'or': f'(created_at.gte."{iso_time}",paid_at.gte."{iso_time}")',
+            'order': 'created_at.asc', 'limit': '20000'})
+
     def list_orders(self, user_id=None, limit=100):
         params = {'select': '*,order_items(*)', 'order': 'created_at.desc', 'limit': str(limit), 'status': 'neq.pending'}
         if user_id:
@@ -269,6 +275,11 @@ class MemoryStore:
     def get_order_by_session(self, session_id):
         with self.lock:
             return copy.deepcopy(self._by_session(session_id))
+
+    def orders_since(self, iso_time):
+        with self.lock:
+            return copy.deepcopy([o for o in self.orders.values()
+                                  if max(o['created_at'], o.get('paid_at') or '') >= iso_time])
 
     def list_orders(self, user_id=None, limit=100):
         with self.lock:

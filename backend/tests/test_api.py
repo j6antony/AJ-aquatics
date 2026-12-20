@@ -200,6 +200,43 @@ class CheckoutTests(Base):
         self.assertEqual(self.client.get('/api/orders/session/cs_test_123').json()['status'], 'expired')
 
 
+class DashboardTests(Base):
+    def paid_order(self, items, email, days_ago, status='paid'):
+        from datetime import datetime, timedelta, timezone
+        store = app.state.store
+        when = (datetime.now(timezone.utc) - timedelta(days=days_ago)).isoformat()
+        lines = [{'product_id': pid, 'name': store.products[pid]['name'],
+                  'unit_price_cents': round(store.products[pid]['price'] * 100), 'quantity': q} for pid, q in items.items()]
+        subtotal = sum(l['unit_price_cents'] * l['quantity'] for l in lines)
+        o = store.create_order({'email': email, 'status': status, 'subtotal_cents': subtotal, 'shipping_cents': 1500}, lines)
+        store.update_order(o['id'], {'created_at': when, 'paid_at': when if status in ('paid', 'fulfilled') else None,
+                                     'total_cents': subtotal + 1500 if status in ('paid', 'fulfilled') else None})
+
+    def test_stats_kpis_breakdowns_and_access(self):
+        self.paid_order({'anubias': 2, 'red-cherry': 4}, 'a@example.com', 1)            # 6800 + 1500
+        self.paid_order({'tweezers': 1}, 'b@example.com', 3, status='fulfilled')         # 1600 + 1500
+        self.paid_order({'crypt': 1}, 'c@example.com', 2, status='expired')               # abandoned checkout
+        self.paid_order({'java-fern': 1}, 'a@example.com', 40)                           # previous period
+        app.state.store.products['crypt']['stock'] = 3
+        self.assertEqual(self.client.get('/api/seller/stats', headers=ALICE).status_code, 403)
+        r = self.client.get('/api/seller/stats?days=30', headers=SELLER)
+        self.assertEqual(r.status_code, 200, r.text)
+        s = r.json()
+        c = s['current']
+        self.assertEqual((c['revenue_cents'], c['orders'], c['units'], c['customers']), (11400, 2, 7, 2))
+        self.assertEqual(c['average_order_cents'], 5700)
+        self.assertAlmostEqual(c['checkout_completion'], 2 / 3, places=3)
+        self.assertEqual(s['previous']['revenue_cents'], 3300)
+        self.assertEqual(len(s['series']), 30)
+        self.assertEqual(sum(b['revenue_cents'] for b in s['series']), 11400)
+        self.assertEqual(s['top_products'][0]['id'], 'anubias')
+        self.assertEqual({x['category']: x['revenue_cents'] for x in s['categories']}, {'plants': 4800, 'shrimp': 2000, 'essentials': 1600})
+        self.assertEqual(s['to_ship']['orders'], 2)  # both paid (unfulfilled) orders, any age
+        self.assertEqual([p['id'] for p in s['low_stock']], ['crypt'])
+        self.assertEqual(len(self.client.get('/api/seller/stats?days=365', headers=SELLER).json()['series']), 53)
+        self.assertEqual(self.client.get('/api/seller/stats?days=3', headers=SELLER).status_code, 422)
+
+
 class SecurityTests(Base):
     def test_checkout_rate_limit(self):
         for _ in range(10):

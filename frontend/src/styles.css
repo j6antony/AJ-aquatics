@@ -16,3 +16,13 @@
 .order-line.total{border-top:1px solid rgba(22,63,53,.18);margin-top:6px;padding-top:8px;font-weight:700}
 .article .order-card{max-width:520px;margin:28px 0}
 .search-row .product-no-image,.cart-row .product-no-image{display:grid;place-items:center;width:64px;height:64px;font-size:24px}
+
+/* Admin sign-in */
+.admin-gate{min-height:70vh;display:grid;place-items:center;padding:60px 20px;background:radial-gradient(1200px 500px at 50% -10%,#dfe9c6 0%,transparent 60%)}
+.admin-card{width:min(440px,100%);background:#fff;border:1px solid var(--line);border-radius:16px;padding:40px 36px;box-shadow:0 30px 60px -30px rgba(24,39,30,.25)}
+.admin-card .wordmark{font-size:26px;display:inline-block;margin-bottom:22px}
+.admin-card h1{font-size:30px;letter-spacing:-1px;font-weight:500;margin:10px 0}
+.admin-card form{display:flex;flex-direction:column;gap:6px;margin-top:18px}
+.admin-card label{font-size:12px;color:#5f6b5b;margin-top:8px}
+.admin-card input{padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:#fbfbf8}
+.admin-card .button{justify-content:center;margin-top:18px;border-radius:8px}
