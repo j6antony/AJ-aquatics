@@ -1,6 +1,6 @@
 import React, {useEffect, useRef} from 'react';
 import './home.css';
-import TankFrames from './TankFrames.jsx';
+import TankFrames, {GROWTH_END} from './TankFrames.jsx';
 
 const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -44,19 +44,24 @@ const STAGE_STARTS = [0, 0.14, 0.38, 0.76]; // growth progress (frame i / 95) at
 const STATEMENT = 'A quiet corner. A living landscape. Something that grows with you. The best aquascapes start with curiosity, and a few good plants.';
 
 export default function Home({products, card}) {
-  const dive = useRef(null), statement = useRef(null), rail = useRef(null), railTrack = useRef(null);
+  const dive = useRef(null), tank = useRef(null), statement = useRef(null), rail = useRef(null), railTrack = useRef(null);
   useScenes([products.length]);
 
-  // Dive: the tank plays like a video; swap the active story and stage label as it grows.
-  const stage = useRef(-1);
-  const onGrowth = g => {
+  // Dive: scrub the rendered growth frames and swap the active story and stage label with growth.
+  useEffect(() => {
     const el = dive.current; if (!el) return;
-    const i = STAGE_STARTS.findLastIndex(start => g >= start);
-    if (i === stage.current) return; stage.current = i;
-    el.querySelectorAll('.story').forEach((s, j) => s.classList.toggle('on', j === i));
-    el.querySelector('.depth b').textContent = STAGES[i];
-    el.querySelectorAll('.depth li').forEach((s, j) => s.classList.toggle('on', j <= i));
-  };
+    let last = -1;
+    el.onProgress = p => {
+      tank.current?.setProgress(p);
+      const growth = Math.min(1, p / GROWTH_END);
+      const i = STAGE_STARTS.findLastIndex(start => growth >= start);
+      if (i === last) return; last = i;
+      el.querySelectorAll('.story').forEach((s, j) => s.classList.toggle('on', j === i));
+      el.querySelector('.depth b').textContent = STAGES[i];
+      el.querySelectorAll('.depth li').forEach((s, j) => s.classList.toggle('on', j <= i));
+    };
+    el.onProgress(parseFloat(el.style.getPropertyValue('--p')) || 0);
+  }, []);
 
   // Statement: words fill in from soft to full ink as they pass.
   useEffect(() => {
@@ -89,14 +94,14 @@ export default function Home({products, card}) {
           <p>Living greens. Tiny creatures. A world of your own.</p>
           <div className="h-actions"><a className="button" href="#shop">EXPLORE THE COLLECTION <span>↗</span></a><a className="h-ghost" href="#guides">Care & field notes</a></div>
         </div>
-        <span className="h-cue" aria-hidden="true">Scroll<i/></span>
+        <span className="h-cue" aria-hidden="true">Scroll to grow<i/></span>
       </div>
     </section>
 
-    <section className="dive" ref={dive} aria-label="How an aquarium plant grows">
+    <section className="dive" data-scene ref={dive} aria-label="How an aquarium plant grows">
       <div className="dive-stage">
         <div className="dive-water"/>
-        <TankFrames onGrowth={onGrowth}/>
+        <TankFrames player={tank}/>
         <div className="dive-copy">
           <div className="depth" aria-hidden="true"><b>Planting</b><ol>{STAGES.map(d => <li key={d}/>)}</ol></div>
           {STORIES.map((s, i) => <article className={'story' + (i === 0 ? ' on' : '')} key={s.title}>
