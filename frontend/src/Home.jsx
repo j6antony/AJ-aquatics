@@ -1,5 +1,6 @@
 import React, {useEffect, useRef} from 'react';
 import './home.css';
+import TankFrames, {GROWTH_END} from './TankFrames.jsx';
 
 const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -36,60 +37,30 @@ const STORIES = [
   {title: 'Plant it.', body: 'Every lush aquascape starts with a single cutting, pressed gently into rich aquasoil.', link: ['#shop/plants', 'Shop aquatic plants']},
   {title: 'Let it root.', body: 'Out of sight, fine white roots reach through the substrate and anchor it for the long run.', link: ['#shop/essentials', 'Find the essentials']},
   {title: 'Watch it climb.', body: 'With good light and a little patience, new shoots rise toward the surface, a pair of leaves at a time.', link: ['#guides', 'Read the care notes']},
-  {title: 'Let it thrive.', body: 'Fully grown, the tips blush pink in bright light and the leaves bead with tiny bubbles of oxygen.', link: ['#shop/shrimp', 'Add a little life']},
+  {title: 'Let it thrive.', body: 'Fully grown, the tips blush pink in bright light, the leaves bead with oxygen, and shrimp and snails make it home.', link: ['#shop/shrimp', 'Add a little life']},
 ];
 const STAGES = ['Planting', 'Rooting', 'Growing', 'Thriving'];
-const STAGE_STARTS = [0, 0.14, 0.38, 0.76]; // matches the growth timeline in PlantScene.js
+const STAGE_STARTS = [0, 0.14, 0.38, 0.76]; // growth progress (frame i / 95) at which each stage begins in the rendered sequence
 const STATEMENT = 'A quiet corner. A living landscape. Something that grows with you. The best aquascapes start with curiosity, and a few good plants.';
 
-/** The 3D growth scene, loaded only when the visitor nears it. Falls back to a still photo without WebGL. */
-function PlantStage({stage}) {
-  const canvas = useRef(null);
-  useEffect(() => {
-    const el = canvas.current, section = el?.closest('.dive'); if (!el || !section) return;
-    let scene = null, cancelled = false, visible = false;
-    const start = async () => {
-      if (scene || cancelled) return;
-      try {
-        const {createPlantScene} = await import('./PlantScene.js');
-        if (cancelled) return;
-        scene = createPlantScene(el, {mobile: window.innerWidth <= 760});
-        stage.current = scene;
-        if (reduceMotion()) scene.renderStill(1);
-        else { scene.setProgress(section.lastProgress || 0); scene.setActive(visible); }
-        section.classList.add('ready');
-      } catch {
-        section.classList.add('no-3d');
-      }
-    };
-    const near = new IntersectionObserver(([e]) => { if (e.isIntersecting) start(); }, {rootMargin: '800px 0px'});
-    const onScreen = new IntersectionObserver(([e]) => { visible = e.isIntersecting; if (!reduceMotion()) scene?.setActive(visible); });
-    near.observe(section); onScreen.observe(section);
-    const ro = new ResizeObserver(() => { if (reduceMotion()) scene?.renderStill(1); else scene?.setProgress(section.lastProgress || 0); });
-    ro.observe(el);
-    return () => { cancelled = true; near.disconnect(); onScreen.disconnect(); ro.disconnect(); scene?.dispose(); stage.current = null; };
-  }, []);
-  return <canvas className="plant-canvas" ref={canvas} role="img" aria-label="A 3D aquarium plant growing from a planted cutting to a full bush with pink tips"/>;
-}
-
 export default function Home({products, card}) {
-  const dive = useRef(null), plant = useRef(null), statement = useRef(null), rail = useRef(null), railTrack = useRef(null);
+  const dive = useRef(null), tank = useRef(null), statement = useRef(null), rail = useRef(null), railTrack = useRef(null);
   useScenes([products.length]);
 
-  // Dive: swap the active story and depth label as the visitor scrolls down through the water.
+  // Dive: scrub the rendered growth frames and swap the active story and stage label with growth.
   useEffect(() => {
     const el = dive.current; if (!el) return;
     let last = -1;
     el.onProgress = p => {
-      el.lastProgress = p;
-      plant.current?.setProgress(p);
-      const i = STAGE_STARTS.findLastIndex(start => p >= start);
+      tank.current?.setProgress(p);
+      const growth = Math.min(1, p / GROWTH_END);
+      const i = STAGE_STARTS.findLastIndex(start => growth >= start);
       if (i === last) return; last = i;
       el.querySelectorAll('.story').forEach((s, j) => s.classList.toggle('on', j === i));
       el.querySelector('.depth b').textContent = STAGES[i];
       el.querySelectorAll('.depth li').forEach((s, j) => s.classList.toggle('on', j <= i));
     };
-    el.onProgress(0);
+    el.onProgress(parseFloat(el.style.getPropertyValue('--p')) || 0);
   }, []);
 
   // Statement: words fill in from soft to full ink as they pass.
@@ -130,7 +101,7 @@ export default function Home({products, card}) {
     <section className="dive" data-scene ref={dive} aria-label="How an aquarium plant grows">
       <div className="dive-stage">
         <div className="dive-water"/>
-        <PlantStage stage={plant}/>
+        <TankFrames player={tank}/>
         <div className="dive-copy">
           <div className="depth" aria-hidden="true"><b>Planting</b><ol>{STAGES.map(d => <li key={d}/>)}</ol></div>
           {STORIES.map((s, i) => <article className={'story' + (i === 0 ? ' on' : '')} key={s.title}>

@@ -20,13 +20,23 @@
 .h-cue i::after{content:'';position:absolute;left:0;top:-46px;width:1px;height:46px;background:#fff;animation:cue 2.2s ease-in-out infinite}
 @keyframes cue{to{transform:translateY(92px)}}
 
-/* 2. Growth: a pinned 3D plant grows from cutting to full bush as you scroll, stories swap in */
+/* 2. Growth: pre-rendered frames of a plant growing from cutting to full bush scrub with scroll, stories swap in */
 .dive{height:420vh;position:relative}
 .dive-stage{position:sticky;top:0;height:100vh;overflow:hidden}
 .dive-water{position:absolute;inset:0;background:radial-gradient(120% 90% at 62% 0%,#6fb7a2 0%,#2a6a5f 38%,#123a36 72%,#0b2624 100%)}
-.dive.no-3d .dive-water{background:linear-gradient(rgba(10,38,36,.25),rgba(10,38,36,.55)),url('/assets/hero.jpg') center/cover}
-.plant-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;opacity:0;transition:opacity .8s ease}
-.dive.ready .plant-canvas{opacity:1}
+.tank-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;opacity:0;transition:opacity .8s ease;touch-action:pan-y;outline:none}
+.dive.ready .tank-canvas{opacity:1}
+.dive.turnable .tank-canvas{cursor:grab}
+.dive.grabbing .tank-canvas{cursor:grabbing}
+.tank-canvas:focus-visible{box-shadow:inset 0 0 0 3px rgba(234,246,241,.85)}
+.turn-hint{position:absolute;right:max(3vw,16px);bottom:28px;margin:0;padding:9px 16px;border-radius:999px;background:rgba(8,30,27,.55);color:#eaf6f1;font-size:13px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);pointer-events:none;opacity:0;transform:translateY(8px);transition:opacity .5s,transform .5s}
+.dive.explore .turn-hint{opacity:1;transform:none}
+.dive.turned .turn-hint{opacity:0}
+.hint-touch{display:none}
+@media (hover:none){.hint-wide{display:none}.hint-touch{display:inline}}
+.tank-loading{position:absolute;left:0;right:0;bottom:0;height:3px;background:rgba(234,246,241,.15);pointer-events:none;transition:opacity .6s .3s}
+.tank-loading i{display:block;height:100%;background:#eaf6f1;transform:scaleX(0);transform-origin:left;transition:transform .25s ease-out}
+.dive.loaded .tank-loading{opacity:0}
 .dive-copy{position:absolute;left:max(6vw,20px);top:50%;transform:translateY(-50%);width:min(440px,calc(100% - 40px));background:rgba(246,246,240,.95);color:var(--ink);border-radius:22px;padding:30px 32px;display:grid;box-shadow:0 30px 60px -30px rgba(0,0,0,.45)}
 .depth{grid-area:1/1;align-self:start;display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#5f6b5b;margin-bottom:12px}
 .depth b{font-weight:600;color:var(--ink)}
@@ -75,8 +85,15 @@
 @media (prefers-reduced-motion: reduce){
   .h-hero,.dive,.statement{height:auto}
   .h-stage,.dive-stage,.statement-stage{position:relative;height:auto;min-height:80vh}
-  .dive-stage{min-height:100vh}
+  .dive-stage{min-height:100vh;display:flex;align-items:center}
+  .dive-copy{position:relative;top:auto;left:auto;right:auto;transform:none;margin:8vh 0 8vh max(6vw,20px)}
+  .depth{display:none}
   .story{opacity:1;transform:none;grid-area:auto;pointer-events:auto;margin-bottom:18px}
   .statement .w{color:var(--ink)}
   .h-cue i::after{animation:none}
+}
+@media (prefers-reduced-motion: reduce) and (max-width:760px){
+  .dive-stage{align-items:flex-start}
+  .tank-canvas{height:58vh}
+  .dive-copy{margin:calc(58vh - 40px) 16px 24px;width:auto;flex:1}
 }
